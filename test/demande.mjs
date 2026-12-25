@@ -26,7 +26,7 @@ assert.equal(c('enregistre Léa').nom, 'Léa'); assert.equal(c('Enregistre le vi
 assert.equal(n('mes proches').split(',').length, 3); assert.equal(c('stop').type, 'stop');
 for (const t of ['Qui est là ?', 'qui est devant moi', 'c\'est qui', 'il y a qui ?', 'qui vois-tu', 'combien de personnes']) assert.equal(c(t).type, 'qui', t);
 const p = (g, d, a) => ({ ...o('person', a), boite: { g, d, h: 0, b: 1 } }), vi = (x, a, nom, sur) => ({ visage: true, etiquette: 'face', nom, nomSur: sur, angle: a, boite: { g: x, d: x + .05, h: .1, b: .2 } });
-assert.equal(quiEstLa([]), 'Je ne vois personne devant la caméra'); assert.equal(quiEstLa([p(0, .5, 20), vi(.2, 20, 'Marie', true)]), 'Je crois que c\'est Marie, à gauche');
+assert.equal(quiEstLa([]), 'Je ne vois aucun visage. Quelqu\'un peut être là, de dos'); assert.equal(quiEstLa([p(0, .5, 20), vi(.2, 20, 'Marie', true)]), 'Je crois que c\'est Marie, à gauche');
 assert.equal(quiEstLa([p(0, .4, 20), vi(.2, 20, 'Marie', false), p(.6, 1, -20)]), 'Une personne que je ne connais pas, à gauche. Et une personne dont je ne vois pas le visage, à droite');
 assert.equal(quiEstLa([vi(.1, 20), vi(.8, -20)]), '2 personnes que je ne connais pas, à gauche et à droite');
 console.log('demandes : tout passe');

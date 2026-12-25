@@ -94,7 +94,7 @@ export function quiEstLa(vus) {
   const compte = (l, un, des) => { if (l.length) m.push(`${l.length === 1 ? un : l.length + ' ' + des}, ${[...new Set(l.map(v => cote(v.angle)))].join(' et ')}`); };
   compte(inconnus, 'une personne que je ne connais pas', 'personnes que je ne connais pas'); compte(sans, 'une personne dont je ne vois pas le visage', 'personnes dont je ne vois pas le visage');
   const r = m.join('. Et ');
-  return r ? r[0].toUpperCase() + r.slice(1) : 'Je ne vois personne devant la caméra';
+  return r ? r[0].toUpperCase() + r.slice(1) : 'Je ne vois aucun visage. Quelqu\'un peut être là, de dos';
 }
 
 /** L'objet correspond-il à la demande ? Les véhicules passent toujours : un filtre ne doit pas cacher un danger. */

@@ -101,23 +101,23 @@ async function boucle(moi) {
     let vus = [];
     try {
       const cherche = f?.type === 'cherche', veutVisages = cherche ? f.visages || f.noms.size > 0 || veutQui : R.visages || veutQui;   // une demande passe avant les boutons Objets et Visages
-      if ((R.objets || cherche || veutQui) && !enrolement && fini.objets) vus = M.voirObjets(image);
+      if ((R.objets || cherche) && !veutQui && !enrolement && fini.objets) vus = M.voirObjets(image);
       if ((veutVisages || enrolement) && fini.visages) vus = vus.concat(await visages(performance.now()));
     } catch (x) { console.warn(x); await pause(800); }
     if (moi !== tour) return;
     for (const v of vus) v.angle = angle((v.boite.g + v.boite.d) / 2, large);
-    derniersVus = vus; images++; vus = enrolement ? vus : veutQui ? vus.filter(o => o.visage || importance(o.etiquette) === 4) : filtre(f, vus);
+    derniersVus = vus; images++; vus = enrolement ? vus : veutQui ? vus : filtre(f, vus);
     dessine(vus);
-    if (!enrolement && !ecouteur) {
+    if (!enrolement && !ecouteur && !veutQui) {       // « qui est là ? » suspend toutes les annonces d'objets
       const t = performance.now(), libre = !(R.voix === 'appli' && speechSynthesis.speaking);
-      if (recherche && !veutQui) {
+      if (recherche) {
         const r = recherche.suit(t, vus);
         // Bip de direction : plus rapide quand la cible est en face
         if (r.cible && t - dernierBip > (Math.abs(r.cible.angle) < 12 ? 350 : 900)) { dernierBip = t; bip(r.cible.angle); }
         if (r.texte) dire(r.texte, !!r.cible);
       }
       // Pendant une recherche, seuls les véhicules sont encore annoncés à côté.
-      const a = libre && annonceur.choisir(t, recherche || veutQui ? vus.filter(o => !o.visage && importance(o.etiquette) === 4 && (veutQui || !f.etiquettes.has(o.etiquette))) : vus);
+      const a = libre && annonceur.choisir(t, recherche ? vus.filter(o => !o.visage && importance(o.etiquette) === 4 && !f.etiquettes.has(o.etiquette)) : vus);
       if (a) { bip(a.angle); await pause(140); dire(a.texte); }
     }
     const ms = performance.now() - t0; if (k++ > 1) moyenne = moyenne ? moyenne * .8 + ms * .2 : ms;
