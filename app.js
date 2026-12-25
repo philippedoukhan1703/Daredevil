@@ -1,6 +1,7 @@
 import { directionHoraire, FR, angle, cote, importance, attribue, SuiviNoms, Enrolement, Annonceur, propre } from './regles.js';
 import { comprendre, quiEstLa, enMots, filtre, Recherche } from './demande.js';
 import { Metreur, reglerDistance, enPas, suite, cadenceBip, distance } from './distance.js';
+import { Lecture, parleDeDose } from './texte.js';
 import * as M from './moteur.js';
 const $ = i => document.getElementById(i);
 
@@ -83,7 +84,7 @@ async function charge(k, f, message) {
   try { await f(); fini[k] = true; panne[k] = false; return true; } catch (e) { console.warn(k, e); panne[k] = true; dire(message); return false; }
 }
 function arrete() {
-  tour = 0; enrolement = null; ecouteur?.abort(); poseFiltre(null); $('marche').className = 'p'; derniersVus = []; flux?.getTracks().forEach(p => p.stop()); flux = null; video.srcObject = null; veille?.release?.().catch(() => {}); veille = null;
+  tour = 0; finLecture?.(); enrolement = null; ecouteur?.abort(); poseFiltre(null); $('marche').className = 'p'; derniersVus = []; flux?.getTracks().forEach(p => p.stop()); flux = null; video.srcObject = null; veille?.release?.().catch(() => {}); veille = null;
   $('vue').hidden = true; $('marche').textContent = 'Démarrer la caméra'; $('lire').disabled = true; $('mesure').textContent = ''; majEnrolement(); majNom();
 }
 async function veilleActive() { try { veille = await navigator.wakeLock?.request('screen'); } catch { /* sans verrou, régler l'écran à la main */ } }
@@ -206,15 +207,17 @@ async function demande(textes) {
   const c = essais.find(x => x.type !== 'inconnu') || essais[0] || { type: 'inconnu' };
   if (c.type === 'action') return action(c);
   attente = null;
-  if (!tour && /cherche|sans|quoi|qui|lire/.test(c.type)) { await demarre(); if (!tour) return; if (/quoi|lire/.test(c.type)) await pause(1500); }   // la demande allume la caméra
-  if (/cherche|sans|lire/.test(c.type)) onglet(0);
+  if (lectureEnCours && !/lire|stop/i.test(c.type)) { finLecture?.(); while (lectureEnCours) await pause(50); }
+  if (!tour && /^(cherche|sans|quoi|qui|lire)$/.test(c.type)) { await demarre(); if (!tour) return; if (/quoi/.test(c.type)) await pause(1500); }   // la demande allume la caméra
+  if (/^(cherche|sans|lire)$/.test(c.type)) onglet(0);
   if (c.type === 'cherche') { poseFiltre(c); dire(`Je cherche : ${enMots(c)}. Tourne lentement.`, true); }
   else if (c.type === 'sans') {
     if (c.refuse) dire('Je continue d\'annoncer les véhicules, pour ta sécurité', true);
     else { poseFiltre(c); dire(`D'accord, sans : ${enMots(c)}`, true); }
   }
   else if (c.type === 'tout') { poseFiltre(null); dire('J\'annonce tout', true); }
-  else if (c.type === 'lire') { if (!$('lire').disabled) $('lire').click(); }
+  else if (c.type === 'lire') lecture(c.etiquettes?.size ? c.etiquettes : null);
+  else if (c.type === 'finLire') { finLecture?.(); dire('Lecture arrêtée', true); }
   else if (c.type === 'qui') {
     if (veutQui) return;
     // Mode visages : s'arrête dès que les visages sont sûrs, au plus tard après 8 s, puis revient à ce qui était en cours.
@@ -233,7 +236,7 @@ async function demande(textes) {
     dire((!fini.visages ? 'Je ne peux pas voir les visages sur ce téléphone' : images === debut ? 'Je n\'ai pas réussi à regarder' : quiEstLa(derniersVus)) + (f ? `. Je reprends : ${f.type === 'sans' ? 'sans ' : ''}${enMots(f)}` : '. Je reprends les objets'), true);
   }
   else if (c.type === 'quoi') { const m = [...new Set(derniersVus.filter(p => p.visage || p.etiquette !== 'person' || !derniersVus.some(v => v.nomSur && v.boite.g >= p.boite.g - .02 && v.boite.d <= p.boite.d + .02)).map(v => { const n = v.visage ? (v.nomSur ? v.nom : null) : FR[v.etiquette]; return n && `${n} ${cote(v.angle)}${suite(v.metres)}`; }).filter(Boolean))]; dire(m.length ? 'Je vois : ' + m.join(', ') : 'Je ne reconnais rien', true); }
-  else if (c.type === 'stop') { if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+  else if (c.type === 'stop') { finLecture?.(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
   else if (c.type === 'impossible') dire(`Je ne sais pas encore reconnaître ${c.nom}`, true);
   else dire(textes[0] ? `Je ne sais pas chercher : ${textes[0].slice(0, 60)}` : 'Je n\'ai pas entendu', true);
 }
@@ -263,19 +266,62 @@ $('ecrit').onsubmit = e => { e.preventDefault(); const t = $('dem').value.trim()
 
 // ---------------- boutons ----------------
 $('marche').onclick = () => { debloque(); if (tour) { arrete(); dire('Caméra arrêtée', true); } else demarre(); };
-$('lire').onclick = async () => {
-  if (lectureEnCours || !flux) return;
-  debloque(); lectureEnCours = true; $('lire').disabled = true; dire('Je lis, ne bouge plus', true);
+let finLecture = null;
+/** Lit un objet qu'on tourne devant la caméra : chaque ligne n'est dite qu'une fois. cible : étiquettes d'un objet à viser. */
+async function lecture(cible = null) {
+  if (!flux) return;
+  finLecture?.(); while (lectureEnCours) await pause(50);
+  let continuer = true; finLecture = () => { continuer = false; };
+  debloque(); lectureEnCours = true; $('lire').textContent = 'Arrêter de lire'; $('lire').classList.add('p');
+  const moi = tour, L = new Lecture(), debut = performance.now(); let derniere = debut, conseil = debut, dose = false, torche = false, viseDit = false;
+  const parle = () => R.voix === 'appli' && speechSynthesis.speaking;
+  dire(cible ? `Je lis : ${[...cible].map(x => FR[x])[0]}. Tiens l'objet à 30 centimètres.` : 'Je lis. Tiens l\'objet à 30 centimètres.', true);
+  const piste = () => flux?.getVideoTracks()[0];
   try {
-    let mieux = '';
-    for (let i = 0; i < 2 && flux; i++) {
-      const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext('2d').drawImage(video, 0, 0);
-      const t = await M.lire(c); if (t.length > mieux.length) mieux = t; if (mieux.length > 12) break;
+    if (!fini.texte) { await M.chargeTexte(); fini.texte = true; }
+    while (continuer && moi === tour) {
+      const t = performance.now(), c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
+      if (!c.width || document.hidden || ecouteur) { await pause(200); derniere = conseil = performance.now(); continue; }
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(video, 0, 0);
+      let zone = null;
+      if (cible && fini.objets) {
+        const o = M.voirObjets(c).filter(v => cible.has(v.etiquette)).sort((a, b) => (b.boite.d - b.boite.g) * (b.boite.b - b.boite.h) - (a.boite.d - a.boite.g) * (a.boite.b - a.boite.h))[0];
+        if (o) { const mx = (o.boite.d - o.boite.g) * .08, my = (o.boite.b - o.boite.h) * .05; zone = { g: o.boite.g - mx, d: o.boite.d + mx, h: o.boite.h - my, b: o.boite.b + my }; }
+        else if (!viseDit && t - debut > 4000) { viseDit = true; cible = null; if (L.rien) dire('Je ne trouve pas cet objet. Je lis tout ce que je vois.'); }
+      }
+      const r = await M.lire(c, zone);
+      if (!continuer || moi !== tour) break;
+      dessineTexte(r.cadres);
+      const neuves = L.ajoute(r.lignes);
+      if (neuves.length) {
+        derniere = conseil = performance.now();
+        dire(neuves.map(l => l.texte.replace(/[.\s]+$/, '')).join('. ').slice(0, 700), false);
+        if (!dose && neuves.some(l => parleDeDose(l.texte))) { dose = true; dire('Fais vérifier la dose par quelqu\'un avant de prendre un médicament.'); }
+      } else if (parle()) derniere = conseil = performance.now();
+      else if (performance.now() - derniere > 14000) { dire(L.rien ? 'Aucun texte trouvé. J\'arrête la lecture.' : 'Plus rien de nouveau. J\'arrête la lecture.'); break; }
+      else if (performance.now() - conseil > 4500) {
+        conseil = performance.now();
+        const p = document.createElement('canvas'); p.width = p.height = 16; const q = p.getContext('2d'); q.drawImage(c, 0, 0, 16, 16); const d = q.getImageData(0, 0, 16, 16).data; let lum = 0; for (let i = 0; i < d.length; i += 4) lum += d[i] * .3 + d[i + 1] * .6 + d[i + 2] * .1; lum /= 256;
+        if (lum < 40 && !torche && piste()?.getCapabilities?.().torch) { torche = true; try { await piste().applyConstraints({ advanced: [{ torch: true }] }); dire('Il fait sombre, j\'allume la lampe'); } catch { /* pas de lampe */ } }
+        else if (lum < 40) dire('Il fait trop sombre');
+        else if (r.flous) dire('Le texte est flou. Éloigne un peu l\'objet et ne bouge plus.');
+        else if (r.coupe) dire(`Le texte dépasse ${{ gauche: 'à gauche', droite: 'à droite', haut: 'en haut', bas: 'en bas' }[r.coupe]}. Éloigne un peu l'objet.`);
+        else dire(L.rien ? 'Je ne vois pas de texte. Tourne doucement l\'objet.' : 'Tourne doucement l\'objet pour lire la suite');
+      }
+      await pause(60);
     }
-    if (flux) dire(mieux.length > 1 ? mieux.slice(0, 600) : 'Aucun texte trouvé', true);
   } catch (e) { console.warn(e); dire('Lecture impossible sur ce téléphone', true); }
-  lectureEnCours = false; $('lire').disabled = !flux;
-};
+  if (torche) try { await piste()?.applyConstraints({ advanced: [{ torch: false }] }); } catch { /* déjà fermée */ }
+  lectureEnCours = false; finLecture = null; $('lire').textContent = 'Lire un texte'; $('lire').classList.remove('p');
+}
+/** Cadres du texte lu, penchés comme lui. */
+function dessineTexte(l) {
+  const r = cadres.getBoundingClientRect(), d = Math.min(3, devicePixelRatio || 1); cadres.width = r.width * d; cadres.height = r.height * d;
+  const e = Math.min(r.width / video.videoWidth, r.height / video.videoHeight), ox = (r.width - video.videoWidth * e) / 2, oy = (r.height - video.videoHeight * e) / 2;
+  for (const m of l) { dessin.setTransform(d, 0, 0, d, 0, 0); dessin.translate(ox + m.x * e, oy + m.y * e); dessin.rotate(m.a); dessin.lineWidth = 3; dessin.strokeStyle = m.sur >= .7 ? '#9be7c4' : '#ff8fa3'; dessin.strokeRect(-m.l * e / 2, -m.h * e / 2, m.l * e, m.h * e); }
+  const t = l.filter(m => m.sur >= .7).length; $('bas').textContent = t ? `Lecture : ${t} ligne${t > 1 ? 's' : ''} en vue` : 'Lecture : pas encore de texte'; cadres.setAttribute('aria-label', $('bas').textContent);
+}
+$('lire').onclick = () => { if (lectureEnCours) { finLecture?.(); dire('Lecture arrêtée', true); } else lecture(); };
 $('bCam').onclick = async () => {
   objectif = (objectif + 1) % objectifs.length;
   try { dire('Objectif ' + nomObjectif(await ouvre(objectifs[objectif].deviceId)), true); } catch { dire('Cet objectif ne s\'ouvre pas', true); try { await ouvre(); } catch { arrete(); } }

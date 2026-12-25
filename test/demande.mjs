@@ -29,4 +29,6 @@ const p = (g, d, a) => ({ ...o('person', a), boite: { g, d, h: 0, b: 1 } }), vi 
 assert.equal(quiEstLa([]), 'Je ne vois aucun visage. Quelqu\'un peut être là, de dos'); assert.equal(quiEstLa([p(0, .5, 20), vi(.2, 20, 'Marie', true)]), 'Je crois que c\'est Marie, à gauche');
 assert.equal(quiEstLa([p(0, .4, 20), vi(.2, 20, 'Marie', false), p(.6, 1, -20)]), 'Une personne que je ne connais pas, à gauche. Et une personne dont je ne vois pas le visage, à droite');
 assert.equal(quiEstLa([vi(.1, 20), vi(.8, -20)]), '2 personnes que je ne connais pas, à gauche et à droite');
+for (const [t, x] of [['lis', ''], ['lis la bouteille', 'bottle'], ['qu\'est-ce qui est écrit sur la tasse', 'cup'], ['lis l\'étiquette', '']]) { assert.equal(c(t).type, 'lire', t); assert.equal(e(t), x, t); }
+assert.equal(c('arrête de lire').type, 'finLire');
 console.log('demandes : tout passe');

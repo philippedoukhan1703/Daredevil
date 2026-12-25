@@ -65,7 +65,11 @@ export function comprendre(texte, noms = []) {
   const t = plat(texte);
   const c0 = commande(texte, t, noms);
   if (c0) return c0;
-  if (/ (lis|lire|lit|lecture) /.test(t)) return { type: 'lire' };
+  if (/ (lis|lire|lit|lecture|ecrit|ecrite|etiquette|quelle marque) /.test(t)) {
+    if (/ (arrete|arreter|stop|fini|termine) /.test(t)) return { type: 'finLire' };
+    // « lis la bouteille » : on vise cet objet, s'il est reconnu
+    return { type: 'lire', ...trouve(t, []) };
+  }
   if (/ (qui est|qui c est|c est qui|qui sont|qui y a t il|il y a qui|y a qui|qui vois tu|tu vois qui|est ce qui|qui est ce|combien de personnes?|reconnais tu quelqu un) /.test(t)) return { type: 'qui' };
   const non = / (sans|ignore|ignorer|sauf|oublie|ne (dis|annonce|nomme) plus|pas) /.exec(t);
   if (non) {

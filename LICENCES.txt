@@ -6,7 +6,7 @@ EfficientDet-Lite0, modele MediaPipe (Google), Apache 2.0   modeles/efficientdet
 ONNX Runtime Web (Microsoft), MIT                      lib/ort
 YuNet, OpenCV Zoo (Shiqi Yu et coll.), MIT             modeles/visage_detection_v2.onnx
 SFace, OpenCV Zoo (Yaoyao Zhong et coll.), Apache 2.0  modeles/visage_empreinte_v2.onnx
-Tesseract.js et Tesseract, Apache 2.0                  lib/ocr
+PP-OCRv6 tiny (PaddlePaddle), Apache 2.0, version ONNX du projet OnnxOCR   modeles/texte_*
 
 Texte de la licence Apache 2.0 : lib/mp/LICENSE et https://www.apache.org/licenses/LICENSE-2.0
 Texte de la licence MIT : lib/ort/LICENSE et https://opensource.org/license/mit

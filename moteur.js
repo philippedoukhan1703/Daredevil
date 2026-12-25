@@ -1,5 +1,6 @@
 // Les modèles de reconnaissance. Tout tourne dans le téléphone : aucune image ne sort d'ici.
 import { decodeYunet, alignement, normalise, SuiviVisages } from './regles.js';
+import { cadresTexte, alphabet, dechiffre, enLignes } from './texte.js';
 const RAPIDE = 320;
 const toile = (l, h) => { const c = document.createElement('canvas'); c.width = l; c.height = h; return c; };
 
@@ -78,16 +79,40 @@ export async function voirVisages(image, max, toujours = false) {
   return r;
 }
 
-let lecteur = null;
-export async function lire(image) {
-  if (!lecteur) {
-    const { default: T7 } = await import('./lib/ocr/tesseract.esm.min.js');
-    const base = new URL('./lib/ocr', import.meta.url).href;
-    lecteur = await T7.createWorker('fra', 1, { workerPath: base + '/worker.min.js', corePath: base, langPath: base, workerBlobURL: false });
+// ---------------- texte sur les objets (PP-OCRv6) ----------------
+let trouveTexte = null, lisTexte = null, abc = null;
+export async function chargeTexte() {
+  abc ??= alphabet(await (await fetch(new URL('./modeles/texte_lettres.txt', import.meta.url))).text());
+  trouveTexte ??= await session('texte_detection.onnx'); lisTexte ??= await session('texte_lecture.onnx');
+}
+const plan = toile(32, 32), px = plan.getContext('2d', { willReadFrequently: true }), bande = toile(48, 48), bx = bande.getContext('2d', { willReadFrequently: true });
+function normal(ctx, l, h, moy, ect) {
+  const p = ctx.getImageData(0, 0, l, h).data, k = l * h, f = new Float32Array(3 * k);
+  for (let i = 0, j = 0; i < k; i++, j += 4) { f[i] = (p[j + 2] / 255 - moy[0]) / ect[0]; f[k + i] = (p[j + 1] / 255 - moy[1]) / ect[1]; f[2 * k + i] = (p[j] / 255 - moy[2]) / ect[2]; }
+  return new ort.Tensor('float32', f, [1, 3, h, l]);
+}
+async function lisBande(image, c, sens) {
+  const e = 48 / c.h, l = Math.max(48, Math.min(1280, Math.ceil(c.l * e)));
+  bande.width = l; bx.imageSmoothingQuality = 'high';
+  bx.setTransform(l / c.l, 0, 0, e, l / 2, 24); bx.rotate(-sens); bx.translate(-c.x, -c.y); bx.drawImage(image, 0, 0);
+  const o = (await lisTexte.run({ [lisTexte.inputNames[0]]: normal(bx, l, 48, [.5, .5, .5], [.5, .5, .5]) }))[lisTexte.outputNames[0]];
+  return { ...dechiffre(o.data, o.dims[1], o.dims[2], abc), sens };
+}
+/** Lit tout le texte de l'image. zone (0 à 1) : seulement cet objet. Rend { lignes, cadres, flous, coupe }. */
+export async function lire(image, zone = null) {
+  const z = zone ? { x: Math.max(0, zone.g * image.width), y: Math.max(0, zone.h * image.height), d: Math.min(1, zone.d) * image.width, b: Math.min(1, zone.b) * image.height } : { x: 0, y: 0, d: image.width, b: image.height };
+  const W = z.d - z.x, H = z.b - z.y, e = Math.min(2, 960 / Math.max(W, H)), l = Math.max(32, Math.round(W * e / 32) * 32), h = Math.max(32, Math.round(H * e / 32) * 32);
+  plan.width = l; plan.height = h; px.imageSmoothingQuality = 'high'; px.drawImage(image, z.x, z.y, W, H, 0, 0, l, h);
+  const s = (await trouveTexte.run({ [trouveTexte.inputNames[0]]: normal(px, l, h, [.485, .456, .406], [.229, .224, .225]) }))[trouveTexte.outputNames[0]];
+  const kx = W / l, ky = H / h, cadres = cadresTexte(s.data, l, h).map(c => ({ ...c, x: z.x + c.x * kx, y: z.y + c.y * ky, l: c.l * kx, h: c.h * ky }))
+    .sort((a, b) => b.l * b.h - a.l * a.h).slice(0, 24);
+  const lus = []; let envers = 0;
+  for (const c of cadres) {
+    // Texte couché : deux sens possibles. À l'envers : on réessaie si la lecture est mauvaise.
+    let m = await lisBande(image, c, c.a + envers);
+    if (m.sur < 0.85 || (Math.abs(c.a) > 1.2 && !lus.length)) { const n = await lisBande(image, c, c.a + (envers ? 0 : Math.PI)); if (n.sur * Math.min(6, n.texte.length) > m.sur * Math.min(6, m.texte.length)) { m = n; if (n.sur > 0.85 && n.texte.length > 3) envers = envers ? 0 : Math.PI; } }
+    lus.push({ ...c, ...m });
   }
-  const { data } = await lecteur.recognize(image, {}, { text: true, blocks: true });
-  // Seulement les mots lus avec assurance : le décor d'une photo produit sinon du charabia
-  const lignes = (data.blocks || []).flatMap(b => b.paragraphs).flatMap(p => p.lines)
-    .map(l => l.words.filter(m => m.confidence >= 60 && /[\p{L}\p{N}]/u.test(m.text)).map(m => m.text).join(' ')).filter(l => /[\p{L}\p{N}]{2,}/u.test(l));
-  return lignes.join('. ').trim();
+  const bord = c => { const dx = (Math.abs(Math.cos(c.a)) * c.l + Math.abs(Math.sin(c.a)) * c.h) / 2, dy = (Math.abs(Math.sin(c.a)) * c.l + Math.abs(Math.cos(c.a)) * c.h) / 2; return c.x - dx < 6 ? 'gauche' : c.x + dx > image.width - 6 ? 'droite' : c.y - dy < 6 ? 'haut' : c.y + dy > image.height - 6 ? 'bas' : null; };
+  return { lignes: enLignes(lus), cadres: lus, flous: lus.length > 0 && lus.filter(m => m.sur < 0.7).length > lus.length / 2, coupe: cadres.map(bord).find(Boolean) || null };
 }
