@@ -31,9 +31,37 @@ function trouve(t, noms) {
   return { etiquettes: e, noms: n, visages, vide: !e.size && !n.size && !visages };
 }
 
+const NON = / (arrete|arreter|eteins|eteindre|coupe|couper|ferme|fermer|desactive|enleve|sans|stoppe|stop) /, OUI = / (demarre|demarrer|allume|allumer|lance|ouvre|ouvrir|active|activer|remets|mets|met) /;
+/** Les boutons de la page, à la voix. Rend { type: 'action', faire, ... } ou null. */
+function commande(texte, t, noms) {
+  const a = (faire, plus) => ({ type: 'action', faire, ...plus });
+  if (/^ (oui|ok|d accord|confirme|je confirme|vas y)( .*)?$/.test(t)) return a('oui');
+  if (/^ (non|annule|annuler)( .*)?$/.test(t)) return a('non');
+  if (/ (repete|redis|repeter) /.test(t)) return a('repete');
+  if (/ (aide|aide moi|que puis je dire|quelles commandes) /.test(t)) return a('aide');
+  if (/ (camera|video) /.test(t)) { if (NON.test(t)) return a('camera', { v: false }); if (OUI.test(t)) return a('camera', { v: true }); }
+  if (/ (objectif|grand angle) /.test(t)) return a('objectif');
+  // Le prénom est repris du texte d'origine, avec ses accents
+  const e = /(?:^|\s)(?:enregistre|enregistrer|ajoute|ajouter)(?:\s+|[.?!]*$)(?:le visage de\s+|le proche\s+|un proche\s*|mon proche\s+)?(.*)$/i.exec(texte.trim());
+  if (e) { const nom = e[1].replace(/[.?!,]+$/, '').replace(/^(?:un|une|le|la|mon|ma)\s+(?:visage|personne|proche)$/i, '').trim(); return a('enregistre', { nom: nom && nom[0].toUpperCase() + nom.slice(1) }); }
+  if (/ (efface|effacer|supprime|supprimer) /.test(t)) { const nom = noms.find(n => t.includes(plat(n))); return a('efface', { nom: nom || '' }); }
+  if (/ (reglages?|regler|parametres?) /.test(t)) return a('onglet', { v: 2 });
+  if (/ (ouvre|va|onglet|page) .*proches /.test(t)) return a('onglet', { v: 1 });
+  if (/ (accueil|retour|reviens) /.test(t)) return a('onglet', { v: 0 });
+  const b = / (active|activer|desactive|desactiver) .*(objets?|visages?) /.exec(t);
+  if (b) return a('bouton', { cle: b[2].startsWith('o') ? 'objets' : 'visages', v: b[1].startsWith('a') });
+  if (/ (en heures?|horaires?|horloge) /.test(t)) return a('direction', { v: true });
+  if (/ gauche .*droite /.test(t)) return a('direction', { v: false });
+  if (/ (bips?|sons?) /.test(t) && (NON.test(t) || OUI.test(t))) return a('bips', { v: !NON.test(t) });
+  if (/ (teste|tester|essaie) /.test(t)) return a('essai');
+  return null;
+}
+
 /** Rend { type, ... } : cherche, sans, tout, lire, quoi, stop, impossible ou inconnu. noms = proches enregistrés. */
 export function comprendre(texte, noms = []) {
   const t = plat(texte);
+  const c0 = commande(texte, t, noms);
+  if (c0) return c0;
   if (/ (lis|lire|lit|lecture) /.test(t)) return { type: 'lire' };
   const non = / (sans|ignore|ignorer|sauf|oublie|ne (dis|annonce|nomme) plus|pas) /.exec(t);
   if (non) {
