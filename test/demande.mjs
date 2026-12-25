@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { comprendre, enMots, filtre, Recherche } from '../demande.js';
+import { quiEstLa, comprendre, enMots, filtre, Recherche } from '../demande.js';
 import { directionHoraire } from '../regles.js';
 const N = ['Marie', 'Jean Paul', 'Zoé'], c = t => comprendre(t, N), e = t => [...(c(t).etiquettes || [])].sort().join(), n = t => [...(c(t).noms || [])].join();
 for (const [t, r] of [['Cherche une chaise', 'chair,couch'], ['où est la voiture ?', 'car'], ['trouve les toilettes', 'toilet'], ['Seulement les personnes', 'person'], ['est-ce qu\'il y a quelqu\'un', 'person'],
@@ -24,4 +24,9 @@ for (const [t, faire, x] of [['Démarre la caméra', 'camera', true], ['allume l
   ['ouvre les réglages', 'onglet', 2], ['ouvre les proches', 'onglet', 1], ['retour', 'onglet', 0], ['direction en heures', 'direction', true], ['direction gauche droite', 'direction', false], ['coupe les bips', 'bips', false], ['remets les bips', 'bips', true], ['désactive les visages', 'bouton', false], ['active les objets', 'bouton', true], ['répète', 'repete'], ['aide', 'aide'], ['enregistre', 'enregistre'], ['efface Paul', 'efface']]) { const q = c(t); assert.equal(q.type, 'action', t); assert.equal(q.faire, faire, t); if (x !== undefined) assert.equal(q.v, x, t); }
 assert.equal(c('enregistre Léa').nom, 'Léa'); assert.equal(c('Enregistre le visage de marie-claire.').nom, 'Marie-claire'); assert.equal(c('enregistre un proche').nom, ''); assert.equal(c('efface jean paul').nom, 'Jean Paul'); assert.equal(c('efface Paul').nom, '');
 assert.equal(n('mes proches').split(',').length, 3); assert.equal(c('stop').type, 'stop');
+for (const t of ['Qui est là ?', 'qui est devant moi', 'c\'est qui', 'il y a qui ?', 'qui vois-tu', 'combien de personnes']) assert.equal(c(t).type, 'qui', t);
+const p = (g, d, a) => ({ ...o('person', a), boite: { g, d, h: 0, b: 1 } }), vi = (x, a, nom, sur) => ({ visage: true, etiquette: 'face', nom, nomSur: sur, angle: a, boite: { g: x, d: x + .05, h: .1, b: .2 } });
+assert.equal(quiEstLa([]), 'Je ne vois personne devant la caméra'); assert.equal(quiEstLa([p(0, .5, 20), vi(.2, 20, 'Marie', true)]), 'Je crois que c\'est Marie, à gauche');
+assert.equal(quiEstLa([p(0, .4, 20), vi(.2, 20, 'Marie', false), p(.6, 1, -20)]), 'Une personne que je ne connais pas, à gauche. Et une personne dont je ne vois pas le visage, à droite');
+assert.equal(quiEstLa([vi(.1, 20), vi(.8, -20)]), '2 personnes que je ne connais pas, à gauche et à droite');
 console.log('demandes : tout passe');

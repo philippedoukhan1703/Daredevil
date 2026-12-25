@@ -1,5 +1,5 @@
 import { directionHoraire, FR, angle, cote, importance, attribue, SuiviNoms, Enrolement, Annonceur, propre } from './regles.js';
-import { comprendre, enMots, filtre, Recherche } from './demande.js';
+import { comprendre, quiEstLa, enMots, filtre, Recherche } from './demande.js';
 import * as M from './moteur.js';
 const $ = i => document.getElementById(i);
 
@@ -41,7 +41,7 @@ function bip(a) {
 
 // ---------------- caméra ----------------
 const video = $('video'), cadres = $('cadres'), dessin = cadres.getContext('2d'), image = document.createElement('canvas'), ix = image.getContext('2d', { willReadFrequently: true });
-let flux = null, tour = 0, lectureEnCours = false, champ = 54, objectifs = [], objectif = -1, veille = null, enrolement = null, panne = {}, f = null, recherche = null, dernierBip = 0, ecouteur = null, derniersVus = [];
+let flux = null, tour = 0, lectureEnCours = false, champ = 54, objectifs = [], objectif = -1, veille = null, enrolement = null, panne = {}, f = null, recherche = null, dernierBip = 0, ecouteur = null, derniersVus = [], images = 0, veutQui = false;
 const annonceur = new Annonceur(), suivi = new SuiviNoms();
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
@@ -100,24 +100,24 @@ async function boucle(moi) {
     const large = L <= H ? champ : 2 * Math.atan(Math.tan(champ * Math.PI / 360) * L / H) * 180 / Math.PI;
     let vus = [];
     try {
-      const cherche = f?.type === 'cherche', veutVisages = cherche ? f.visages || f.noms.size > 0 : R.visages;   // une demande passe avant les boutons Objets et Visages
-      if ((R.objets || cherche) && !enrolement && fini.objets) vus = M.voirObjets(image);
+      const cherche = f?.type === 'cherche', veutVisages = cherche ? f.visages || f.noms.size > 0 || veutQui : R.visages || veutQui;   // une demande passe avant les boutons Objets et Visages
+      if ((R.objets || cherche || veutQui) && !enrolement && fini.objets) vus = M.voirObjets(image);
       if ((veutVisages || enrolement) && fini.visages) vus = vus.concat(await visages(performance.now()));
     } catch (x) { console.warn(x); await pause(800); }
     if (moi !== tour) return;
     for (const v of vus) v.angle = angle((v.boite.g + v.boite.d) / 2, large);
-    derniersVus = vus; vus = enrolement ? vus : filtre(f, vus);
+    derniersVus = vus; images++; vus = enrolement ? vus : veutQui ? vus.filter(o => o.visage || importance(o.etiquette) === 4) : filtre(f, vus);
     dessine(vus);
     if (!enrolement && !ecouteur) {
       const t = performance.now(), libre = !(R.voix === 'appli' && speechSynthesis.speaking);
-      if (recherche) {
+      if (recherche && !veutQui) {
         const r = recherche.suit(t, vus);
         // Bip de direction : plus rapide quand la cible est en face
         if (r.cible && t - dernierBip > (Math.abs(r.cible.angle) < 12 ? 350 : 900)) { dernierBip = t; bip(r.cible.angle); }
         if (r.texte) dire(r.texte, !!r.cible);
       }
       // Pendant une recherche, seuls les véhicules sont encore annoncés à côté.
-      const a = libre && annonceur.choisir(t, recherche ? vus.filter(o => !o.visage && importance(o.etiquette) === 4 && !f.etiquettes.has(o.etiquette)) : vus);
+      const a = libre && annonceur.choisir(t, recherche || veutQui ? vus.filter(o => !o.visage && importance(o.etiquette) === 4 && (veutQui || !f.etiquettes.has(o.etiquette))) : vus);
       if (a) { bip(a.angle); await pause(140); dire(a.texte); }
     }
     const ms = performance.now() - t0; if (k++ > 1) moyenne = moyenne ? moyenne * .8 + ms * .2 : ms;
@@ -163,7 +163,7 @@ function dessine(vus) {
   }
   const phrase = mots.join(', ') || 'rien de reconnu';
   cadres.setAttribute('aria-label', 'Image en direct : ' + phrase);
-  $('bas').textContent = enrolement ? `${enrolement.nom} : ${enrolement.empreintes.length} sur ${Enrolement.VUES}. ${enrolement.consigne}` : f ? `${f.type === 'sans' ? 'Sans' : 'Je cherche'} : ${enMots(f)}. ${phrase}` : phrase;
+  $('bas').textContent = enrolement ? `${enrolement.nom} : ${enrolement.empreintes.length} sur ${Enrolement.VUES}. ${enrolement.consigne}` : veutQui ? `Je cherche les visages. ${phrase}` : f ? `${f.type === 'sans' ? 'Sans' : 'Je cherche'} : ${enMots(f)}. ${phrase}` : phrase;
   if (enrolement && !ecouteur && enrolement.consigne !== consigneDite && !speechSynthesis.speaking) { consigneDite = enrolement.consigne; dire(consigneDite); }
 }
 
@@ -201,7 +201,7 @@ async function demande(textes) {
   const c = essais.find(x => x.type !== 'inconnu') || essais[0] || { type: 'inconnu' };
   if (c.type === 'action') return action(c);
   attente = null;
-  if (!tour && /cherche|sans|quoi|lire/.test(c.type)) { await demarre(); if (!tour) return; if (/quoi|lire/.test(c.type)) await pause(1500); }   // la demande allume la caméra
+  if (!tour && /cherche|sans|quoi|qui|lire/.test(c.type)) { await demarre(); if (!tour) return; if (/quoi|lire/.test(c.type)) await pause(1500); }   // la demande allume la caméra
   if (/cherche|sans|lire/.test(c.type)) onglet(0);
   if (c.type === 'cherche') { poseFiltre(c); dire(`Je cherche : ${enMots(c)}. Tourne lentement.`, true); }
   else if (c.type === 'sans') {
@@ -210,6 +210,23 @@ async function demande(textes) {
   }
   else if (c.type === 'tout') { poseFiltre(null); dire('J\'annonce tout', true); }
   else if (c.type === 'lire') { if (!$('lire').disabled) $('lire').click(); }
+  else if (c.type === 'qui') {
+    if (veutQui) return;
+    // Mode visages : s'arrête dès que les visages sont sûrs, au plus tard après 8 s, puis revient à ce qui était en cours.
+    const moi = tour, debut = images, fin = performance.now() + 8000; let suite = 0, n = images;
+    veutQui = true; dire('Je cherche les visages. Tourne lentement.', true);
+    while (tour === moi && performance.now() < fin) {
+      await pause(50);
+      if (images === n) continue;
+      n = images;
+      const v = derniersVus.filter(x => x.visage); suite = v.length ? suite + 1 : 0;
+      if (suite >= 6 || (suite >= 4 && v.every(x => x.nomSur))) break;      // un inconnu a droit à 6 images avant d'être dit inconnu
+    }
+    veutQui = false;
+    if (tour !== moi) return;
+    annonceur.dejaDit(performance.now(), derniersVus.filter(v => v.nomSur).map(v => v.nom));
+    dire((!fini.visages ? 'Je ne peux pas voir les visages sur ce téléphone' : images === debut ? 'Je n\'ai pas réussi à regarder' : quiEstLa(derniersVus)) + (f ? `. Je reprends : ${f.type === 'sans' ? 'sans ' : ''}${enMots(f)}` : '. Je reprends les objets'), true);
+  }
   else if (c.type === 'quoi') { const m = [...new Set(derniersVus.map(v => { const n = v.visage ? (v.nomSur ? v.nom : null) : FR[v.etiquette]; return n && `${n} ${cote(v.angle)}`; }).filter(Boolean))]; dire(m.length ? 'Je vois : ' + m.join(', ') : 'Je ne reconnais rien', true); }
   else if (c.type === 'stop') { if ('speechSynthesis' in window) speechSynthesis.cancel(); }
   else if (c.type === 'impossible') dire(`Je ne sais pas encore reconnaître ${c.nom}`, true);

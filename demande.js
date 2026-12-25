@@ -63,6 +63,7 @@ export function comprendre(texte, noms = []) {
   const c0 = commande(texte, t, noms);
   if (c0) return c0;
   if (/ (lis|lire|lit|lecture) /.test(t)) return { type: 'lire' };
+  if (/ (qui est|qui c est|c est qui|qui sont|qui y a t il|il y a qui|y a qui|qui vois tu|tu vois qui|est ce qui|qui est ce|combien de personnes?|reconnais tu quelqu un) /.test(t)) return { type: 'qui' };
   const non = / (sans|ignore|ignorer|sauf|oublie|ne (dis|annonce|nomme) plus|pas) /.exec(t);
   if (non) {
     const c = trouve(' ' + t.slice(non.index + non[0].length), noms);
@@ -84,6 +85,17 @@ export const enMots = c => {
   if (c.visages) m.push('visages');
   return m.length > 1 ? m.slice(0, -1).join(', ') + ' ou ' + m.at(-1) : m[0];
 };
+
+/** Réponse à « qui est là ? » : proches d'abord, puis inconnus, puis personnes sans visage visible. */
+export function quiEstLa(vus) {
+  const m = vus.filter(v => v.visage && v.nom && v.nomSur).map(v => `je crois que c'est ${v.nom}, ${cote(v.angle)}`);
+  const dedans = (p, v) => { const x = (v.boite.g + v.boite.d) / 2, y = (v.boite.h + v.boite.b) / 2; return x >= p.boite.g && x <= p.boite.d && y >= p.boite.h && y <= p.boite.b; };
+  const visages = vus.filter(v => v.visage), inconnus = visages.filter(v => !(v.nom && v.nomSur)), sans = vus.filter(p => !p.visage && p.etiquette === 'person' && !visages.some(v => dedans(p, v)));
+  const compte = (l, un, des) => { if (l.length) m.push(`${l.length === 1 ? un : l.length + ' ' + des}, ${[...new Set(l.map(v => cote(v.angle)))].join(' et ')}`); };
+  compte(inconnus, 'une personne que je ne connais pas', 'personnes que je ne connais pas'); compte(sans, 'une personne dont je ne vois pas le visage', 'personnes dont je ne vois pas le visage');
+  const r = m.join('. Et ');
+  return r ? r[0].toUpperCase() + r.slice(1) : 'Je ne vois personne devant la caméra';
+}
 
 /** L'objet correspond-il à la demande ? Les véhicules passent toujours : un filtre ne doit pas cacher un danger. */
 export const vise = (f, o) => o.visage ? (f.visages || (!!o.nom && f.noms.has(o.nom))) : f.etiquettes.has(o.etiquette);

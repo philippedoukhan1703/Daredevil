@@ -66,6 +66,8 @@ const contient = (b, x, y) => x >= b.g && x <= b.d && y >= b.h && y <= b.b;
 export class Annonceur {
   #vues = new Map(); #dit = new Map(); #derniere = -1e5;
   raz() { this.#vues.clear(); this.#dit.clear(); }
+  /** Ces proches viennent d'être nommés autrement : inutile de les redire. */
+  dejaDit(t, noms) { for (const n of noms) this.#dit.set('nom|' + n, t); this.#derniere = t; }
   choisir(t, tout) {
     const proches = tout.filter(o => o.visage && o.nom);
     // « Marie devant » remplace « personne devant »
