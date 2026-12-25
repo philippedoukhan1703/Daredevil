@@ -1,5 +1,6 @@
 import { directionHoraire, FR, angle, cote, importance, attribue, SuiviNoms, Enrolement, Annonceur, propre } from './regles.js';
 import { comprendre, quiEstLa, enMots, filtre, Recherche } from './demande.js';
+import { Metreur, reglerDistance, enPas, suite, cadenceBip, distance } from './distance.js';
 import * as M from './moteur.js';
 const $ = i => document.getElementById(i);
 
@@ -8,7 +9,7 @@ const lireMem = (k, d) => { try { return JSON.parse(localStorage.getItem('dd_' +
 const garde = (k, v) => { try { localStorage.setItem('dd_' + k, JSON.stringify(v)); return true; } catch { return false; } };
 let proches = lireMem('proches', []).map(p => ({ nom: p.nom, empreintes: p.empreintes.map(e => Float32Array.from(e)) }));
 const gardeProches = () => garde('proches', proches.map(p => ({ nom: p.nom, empreintes: p.empreintes.map(e => Array.from(e, x => +x.toFixed(5))) })));
-const R = Object.assign({ objets: true, visages: true, voix: 'appli', sons: true, horaire: true }, lireMem('reglages', {}));
+const R = Object.assign({ objets: true, visages: true, voix: 'appli', sons: true, horaire: true, distance: 'pas', pas: 65, facteur: 1 }, lireMem('reglages', {}));
 
 // ---------------- voix et son 3D ----------------
 let audio = null;
@@ -32,16 +33,17 @@ function dire(texte, coupe = false) {
   speechSynthesis.speak(u);
 }
 /** Petit bip placé du bon côté, juste avant le nom. angle : gauche +. */
-function bip(a) {
+function bip(a, face = false) {
   if (!R.sons || !audio || audio.state !== 'running') return;
   const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain(), p = new PannerNode(audio, { panningModel: 'HRTF', positionX: -Math.sin(a * 2 * Math.PI / 180), positionY: 0, positionZ: -Math.cos(a * 2 * Math.PI / 180) });
-  o.frequency.value = 880; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + .16);
+  o.frequency.value = face ? 1320 : 880; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + .16);
   o.connect(g).connect(p).connect(audio.destination); o.start(t); o.stop(t + .18);
 }
 
 // ---------------- caméra ----------------
 const video = $('video'), cadres = $('cadres'), dessin = cadres.getContext('2d'), image = document.createElement('canvas'), ix = image.getContext('2d', { willReadFrequently: true });
 let flux = null, tour = 0, lectureEnCours = false, champ = 54, objectifs = [], objectif = -1, veille = null, enrolement = null, panne = {}, f = null, recherche = null, dernierBip = 0, ecouteur = null, derniersVus = [], images = 0, veutQui = false;
+const metreur = new Metreur(); let champVu = 54, ratioVu = 4 / 3;
 const annonceur = new Annonceur(), suivi = new SuiviNoms();
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
@@ -106,14 +108,15 @@ async function boucle(moi) {
     } catch (x) { console.warn(x); await pause(800); }
     if (moi !== tour) return;
     for (const v of vus) v.angle = angle((v.boite.g + v.boite.d) / 2, large);
+    champVu = large; ratioVu = H / L; metreur.mesure(performance.now(), vus, large, H / L, R.facteur);
     derniersVus = vus; images++; vus = enrolement ? vus : veutQui ? vus : filtre(f, vus);
     dessine(vus);
     if (!enrolement && !ecouteur && !veutQui) {       // « qui est là ? » suspend toutes les annonces d'objets
       const t = performance.now(), libre = !(R.voix === 'appli' && speechSynthesis.speaking);
       if (recherche) {
         const r = recherche.suit(t, vus);
-        // Bip de direction : plus rapide quand la cible est en face
-        if (r.cible && t - dernierBip > (Math.abs(r.cible.angle) < 12 ? 350 : 900)) { dernierBip = t; bip(r.cible.angle); }
+        // Bip de recherche : aigu quand la cible est en face, rapide quand elle est proche
+        if (r.cible && t - dernierBip > cadenceBip(r.cible.metres)) { dernierBip = t; bip(r.cible.angle, Math.abs(r.cible.angle) < 10); }
         if (r.texte) dire(r.texte, !!r.cible);
       }
       // Pendant une recherche, seuls les véhicules sont encore annoncés à côté.
@@ -155,10 +158,10 @@ function dessine(vus) {
   const b01 = x => Math.min(1, Math.max(0, x)), mots = [];
   for (const v of vus) {
     const n = nomme(v); if (!n) continue;
-    mots.push(`${v.visage && !v.nomSur ? 'visage inconnu' : n} ${cote(v.angle)}`);
+    mots.push(`${v.visage && !v.nomSur ? 'visage inconnu' : n} ${cote(v.angle)}${suite(v.metres)}`);
     const c = v.visage ? (v.nom ? '#9be7c4' : '#ffffff') : '#ffd400', x = ox + b01(v.boite.g) * l, y = oy + b01(v.boite.h) * h, w = ox + b01(v.boite.d) * l - x, k = oy + b01(v.boite.b) * h - y;
     dessin.strokeStyle = dessin.fillStyle = c; dessin.strokeRect(x, y, w, k);
-    const t = v.visage ? n : `${n} ${Math.round(v.score * 100)} %`, tl = dessin.measureText(t).width + 12, tx = Math.max(0, Math.min(x - 2, r.width - tl)), ty = Math.max(0, y - 26);
+    const di = enPas(v.metres).replace('environ ', ''), t = (v.visage ? n : `${n} ${Math.round(v.score * 100)} %`) + (di ? ' · ' + di : ''), tl = dessin.measureText(t).width + 12, tx = Math.max(0, Math.min(x - 2, r.width - tl)), ty = Math.max(0, y - 26);
     dessin.fillRect(tx, ty, tl, 26); dessin.fillStyle = '#000'; dessin.fillText(t, tx + 6, ty + 19);
   }
   const phrase = mots.join(', ') || 'rien de reconnu';
@@ -185,6 +188,8 @@ async function action(c) {
     case 'objectif': if (!tour) dire('Démarre d\'abord la caméra', true); else if (objectifs.length < 2) dire('Il n\'y a qu\'un objectif', true); else $('bCam').click(); break;
     case 'onglet': onglet(v); scrollTo(0, 0); dire(['Voir', 'Proches', 'Régler'][v], true); break;
     case 'direction': if (R.horaire !== v) $('bDir').click(); dire(v ? 'Direction en heures' : 'Direction gauche, droite', true); break;
+    case 'distance': R.distance = v; majDist(); garde('reglages', R); dire({ pas: 'Distance en pas', metres: 'Distance en mètres', non: 'Distance coupée' }[v], true); break;
+    case 'etalonne': $('bEta').click(); break;
     case 'bips': if (R.sons !== v) $('bSon').click(); dire(v ? 'Bips remis' : 'Bips coupés', true); break;
     case 'bouton': if (R[c.cle] !== v) $(c.cle === 'objets' ? 'bObj' : 'bVis').click(); dire(`${c.cle === 'objets' ? 'Objets' : 'Visages'} ${v ? 'activés' : 'désactivés'}`, true); break;
     case 'essai': $('essai').click(); break;
@@ -227,7 +232,7 @@ async function demande(textes) {
     annonceur.dejaDit(performance.now(), derniersVus.filter(v => v.nomSur).map(v => v.nom));
     dire((!fini.visages ? 'Je ne peux pas voir les visages sur ce téléphone' : images === debut ? 'Je n\'ai pas réussi à regarder' : quiEstLa(derniersVus)) + (f ? `. Je reprends : ${f.type === 'sans' ? 'sans ' : ''}${enMots(f)}` : '. Je reprends les objets'), true);
   }
-  else if (c.type === 'quoi') { const m = [...new Set(derniersVus.map(v => { const n = v.visage ? (v.nomSur ? v.nom : null) : FR[v.etiquette]; return n && `${n} ${cote(v.angle)}`; }).filter(Boolean))]; dire(m.length ? 'Je vois : ' + m.join(', ') : 'Je ne reconnais rien', true); }
+  else if (c.type === 'quoi') { const m = [...new Set(derniersVus.filter(p => p.visage || p.etiquette !== 'person' || !derniersVus.some(v => v.nomSur && v.boite.g >= p.boite.g - .02 && v.boite.d <= p.boite.d + .02)).map(v => { const n = v.visage ? (v.nomSur ? v.nom : null) : FR[v.etiquette]; return n && `${n} ${cote(v.angle)}${suite(v.metres)}`; }).filter(Boolean))]; dire(m.length ? 'Je vois : ' + m.join(', ') : 'Je ne reconnais rien', true); }
   else if (c.type === 'stop') { if ('speechSynthesis' in window) speechSynthesis.cancel(); }
   else if (c.type === 'impossible') dire(`Je ne sais pas encore reconnaître ${c.nom}`, true);
   else dire(textes[0] ? `Je ne sais pas chercher : ${textes[0].slice(0, 60)}` : 'Je n\'ai pas entendu', true);
@@ -279,6 +284,23 @@ const bascule = (id, k, nom) => { const maj = () => { $(id).textContent = `${nom
 bascule('bObj', 'objets', 'Objets'); bascule('bVis', 'visages', 'Visages'); bascule('bSon', 'sons', 'Bip du côté de l\'objet');
 const majDir = () => { directionHoraire(R.horaire); $('bDir').textContent = R.horaire ? 'Direction : en heures' : 'Direction : gauche, droite'; }; majDir();
 $('bDir').onclick = () => { R.horaire = !R.horaire; garde('reglages', R); majDir(); annonceur.raz(); };
+const majDist = () => { reglerDistance(R.distance, R.pas / 100); $('bDist').textContent = { pas: 'Distance : en pas', metres: 'Distance : en mètres', non: 'Distance : non' }[R.distance]; $('lePas').textContent = `Ton pas : ${R.pas} cm`; }; majDist();
+$('bDist').onclick = () => { R.distance = { pas: 'metres', metres: 'non', non: 'pas' }[R.distance]; garde('reglages', R); majDist(); };
+for (const [id, d] of [['pasM', -5], ['pasP', 5]]) $(id).onclick = () => { R.pas = Math.min(90, Math.max(40, R.pas + d)); garde('reglages', R); majDist(); dire(`${R.pas} centimètres`, true); };
+// Étalonnage : une personne de face, à 2 mètres du téléphone.
+$('bEta').onclick = async () => {
+  debloque(); if (!tour) await demarre(); if (!tour) return;
+  if (!fini.visages) { dire('Impossible sans la reconnaissance des visages', true); return; }
+  dire('Mesure : une seule personne, de face, à 2 mètres exactement.', true);
+  const moi = tour, m = [], fin = performance.now() + 15000; let n = images; veutQui = true;
+  await pause(2500);
+  while (tour === moi && m.length < 12 && performance.now() < fin) { await pause(40); if (images === n) continue; n = images; const v = derniersVus.filter(x => x.visage); if (v.length === 1) { const d = distance(v[0], champVu, ratioVu); if (d) m.push(d); } }
+  veutQui = false; if (tour !== moi) return;
+  if (m.length < 12) { dire('Je n\'ai pas vu un seul visage assez longtemps. Recommence.', true); return; }
+  const x = 2 / m.sort((a, b) => a - b)[6];
+  if (x < 0.6 || x > 1.7) { dire('Résultat étrange, je ne change rien. Vérifie les 2 mètres et recommence.', true); return; }
+  R.facteur = +x.toFixed(3); garde('reglages', R); dire('Distance réglée', true);
+};
 const majVoix = () => $('bVoix').textContent = R.voix === 'appli' ? 'Voix : appli' : 'Voix : VoiceOver'; majVoix();
 $('bVoix').onclick = () => { if (R.voix === 'appli') speechSynthesis?.cancel(); R.voix = R.voix === 'appli' ? 'lecteur' : 'appli'; garde('reglages', R); majVoix(); debloque(); };
 $('essai').onclick = async () => { debloque(); await pause(80); for (const a of [40, 0, -40]) { bip(a); await pause(350); } dire('À gauche, devant, à droite. La voix marche.'); };

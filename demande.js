@@ -1,6 +1,7 @@
 // Comprend une demande dite ou écrite : « cherche une chaise », « où est Marie », « seulement les visages », « tout ».
 // Règles pures, sans micro ni écran : testées sur PC.
 import { FR, importance, cote } from './regles.js';
+import { suite, nombrePas } from './distance.js';
 
 export const plat = t => ' ' + t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
 
@@ -50,6 +51,8 @@ function commande(texte, t, noms) {
   if (/ (accueil|retour|reviens) /.test(t)) return a('onglet', { v: 0 });
   const b = / (active|activer|desactive|desactiver) .*(objets?|visages?) /.exec(t);
   if (b) return a('bouton', { cle: b[2].startsWith('o') ? 'objets' : 'visages', v: b[1].startsWith('a') });
+  if (/ (etalonne|etalonner|calibre|calibrer) /.test(t)) return a('etalonne');
+  if (/ distances? /.test(t) || / en (pas|metres?) /.test(t)) return a('distance', { v: / metres? /.test(t) ? 'metres' : NON.test(t) ? 'non' : 'pas' });
   if (/ (en heures?|horaires?|horloge) /.test(t)) return a('direction', { v: true });
   if (/ gauche .*droite /.test(t)) return a('direction', { v: false });
   if (/ (bips?|sons?) /.test(t) && (NON.test(t) || OUI.test(t))) return a('bips', { v: !NON.test(t) });
@@ -88,10 +91,10 @@ export const enMots = c => {
 
 /** Réponse à « qui est là ? » : proches d'abord, puis inconnus, puis personnes sans visage visible. */
 export function quiEstLa(vus) {
-  const m = vus.filter(v => v.visage && v.nom && v.nomSur).map(v => `je crois que c'est ${v.nom}, ${cote(v.angle)}`);
+  const m = vus.filter(v => v.visage && v.nom && v.nomSur).map(v => `je crois que c'est ${v.nom}, ${cote(v.angle)}${suite(v.metres)}`);
   const dedans = (p, v) => { const x = (v.boite.g + v.boite.d) / 2, y = (v.boite.h + v.boite.b) / 2; return x >= p.boite.g && x <= p.boite.d && y >= p.boite.h && y <= p.boite.b; };
   const visages = vus.filter(v => v.visage), inconnus = visages.filter(v => !(v.nom && v.nomSur)), sans = vus.filter(p => !p.visage && p.etiquette === 'person' && !visages.some(v => dedans(p, v)));
-  const compte = (l, un, des) => { if (l.length) m.push(`${l.length === 1 ? un : l.length + ' ' + des}, ${[...new Set(l.map(v => cote(v.angle)))].join(' et ')}`); };
+  const compte = (l, un, des) => { if (l.length) m.push(`${l.length === 1 ? un : l.length + ' ' + des}, ${[...new Set(l.map(v => cote(v.angle)))].join(' et ')}${l.length === 1 ? suite(l[0].metres) : ''}`); };
   compte(inconnus, 'une personne que je ne connais pas', 'personnes que je ne connais pas'); compte(sans, 'une personne dont je ne vois pas le visage', 'personnes dont je ne vois pas le visage');
   const r = m.join('. Et ');
   return r ? r[0].toUpperCase() + r.slice(1) : 'Je ne vois aucun visage. Quelqu\'un peut être là, de dos';
@@ -107,7 +110,7 @@ export function filtre(f, tout) {
 
 /** Annonces pendant une recherche : trouvé, changement de côté, perdu, rappel. */
 export class Recherche {
-  constructor(f, t) { this.f = f; this.vues = 0; this.dit = -1e9; this.vu = -1e9; this.coteDit = ''; this.angleDit = 0; this.la = false; this.rappel = t; }
+  constructor(f, t) { this.f = f; this.vues = 0; this.dit = -1e9; this.vu = -1e9; this.coteDit = ''; this.angleDit = 0; this.pasDits = 0; this.la = false; this.rappel = t; }
   /** Rend { texte?, cible? } ; cible sert au bip de direction. */
   suit(t, tout) {
     const c = tout.filter(o => vise(this.f, o) && (!o.visage || !this.f.noms.size || !o.nom || o.nomSur || this.f.visages))
@@ -120,9 +123,10 @@ export class Recherche {
     }
     this.vues++; this.vu = t;
     if (this.vues < 2) return {};
-    const ou = cote(c.angle), attend = ou !== this.coteDit && Math.abs(c.angle - this.angleDit) > 6 ? 1200 : 8000;   // pas d'hésitation entre deux heures voisines
+    const n = c.metres ? nombrePas(c.metres) : 0, approche = n && this.pasDits && Math.abs(n - this.pasDits) >= 2;      // on redit la distance quand elle change
+    const ou = cote(c.angle), attend = approche ? 2500 : ou !== this.coteDit && Math.abs(c.angle - this.angleDit) > 6 ? 1200 : 8000;   // pas d'hésitation entre deux heures voisines
     if (this.la && t - this.dit < attend) return { cible: c };
-    this.la = true; this.dit = t; this.coteDit = ou; this.angleDit = c.angle;
-    return { cible: c, texte: `${c.visage ? (c.nom && c.nomSur ? 'Je crois que c\'est ' + c.nom + ',' : 'visage') : FR[c.etiquette]} ${ou}` };
+    this.la = true; this.dit = t; this.coteDit = ou; this.angleDit = c.angle; this.pasDits = n;
+    return { cible: c, texte: `${c.visage ? (c.nom && c.nomSur ? 'Je crois que c\'est ' + c.nom + ',' : 'visage') : FR[c.etiquette]} ${ou}${suite(c.metres)}` };
   }
 }

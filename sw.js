@@ -1,5 +1,5 @@
 // Garde la page et les modèles dans le téléphone : la fois suivante, elle marche sans Internet.
-const PAGE = 'dd-page-7', LOURD = 'dd-modeles-1';
+const PAGE = 'dd-page-8', LOURD = 'dd-modeles-1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('dd-') && k !== PAGE && k !== LOURD) await caches.delete(k);

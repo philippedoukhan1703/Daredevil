@@ -1,4 +1,5 @@
 // Règles pures : les mêmes que l'appli Android 0.3. Aucun accès à l'écran ni à la caméra : testées sur PC.
+import { suite } from './distance.js';
 export const FR = {
   car: 'voiture', bus: 'bus', truck: 'camion', motorcycle: 'moto', bicycle: 'vélo', train: 'train', person: 'personne', dog: 'chien', cat: 'chat',
   'traffic light': 'feu de circulation', 'stop sign': 'panneau stop', 'fire hydrant': 'borne incendie', bench: 'banc', chair: 'chaise', couch: 'canapé',
@@ -80,18 +81,18 @@ export class Annonceur {
     if (t - this.#derniere < 1500) return null;
     if (!reste.some(o => importance(o.etiquette) === 4)) {
       const v = proches.find(p => p.nomSur && t - (this.#dit.get('nom|' + p.nom) ?? -1e9) >= 30000);
-      if (v) { this.#dit.set('nom|' + v.nom, t); this.#derniere = t; return { texte: `Je crois que c'est ${v.nom}, ${cote(v.angle)}`, angle: v.angle }; }
+      if (v) { this.#dit.set('nom|' + v.nom, t); this.#derniere = t; return { texte: `Je crois que c'est ${v.nom}, ${cote(v.angle)}${suite(v.metres)}`, angle: v.angle }; }
     }
     const poids = ([k, g]) => importance(g[0].etiquette) * 10 + Math.max(...g.map(o => o.boite.b - o.boite.h));
     const c = [...groupes].filter(([k]) => this.#vues.get(k) >= 3 && t - (this.#dit.get(k) ?? -1e9) >= 8000).sort((a, b) => poids(b) - poids(a))[0];
     if (!c) return null;
     const [k, g] = c; this.#dit.set(k, t); this.#derniere = t;
     const nom = FR[g[0].etiquette], ou = k.split('|')[1];
-    return { texte: g.length === 1 ? `${nom} ${ou}` : `plusieurs, ${nom}, ${ou}`, angle: g[0].angle };
+    return { texte: g.length === 1 ? `${nom} ${ou}${suite(g[0].metres)}` : `plusieurs, ${nom}, ${ou}`, angle: g[0].angle };
   }
 }
 
-const recouvre = (a, b) => { const l = Math.min(a.d, b.d) - Math.max(a.g, b.g), h = Math.min(a.b, b.b) - Math.max(a.h, b.h), i = Math.max(0, l) * Math.max(0, h); return i / ((a.d - a.g) * (a.b - a.h) + (b.d - b.g) * (b.b - b.h) - i); };
+export const recouvre = (a, b) => { const l = Math.min(a.d, b.d) - Math.max(a.g, b.g), h = Math.min(a.b, b.b) - Math.max(a.h, b.h), i = Math.max(0, l) * Math.max(0, h); return i / ((a.d - a.g) * (a.b - a.h) + (b.d - b.g) * (b.b - b.h) - i); };
 /** Garde l'empreinte d'un visage qu'on suit, pour ne pas la recalculer à chaque image. */
 export class SuiviVisages {
   #l = [];
