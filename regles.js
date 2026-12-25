@@ -91,6 +91,20 @@ export class Annonceur {
   }
 }
 
+const recouvre = (a, b) => { const l = Math.min(a.d, b.d) - Math.max(a.g, b.g), h = Math.min(a.b, b.b) - Math.max(a.h, b.h), i = Math.max(0, l) * Math.max(0, h); return i / ((a.d - a.g) * (a.b - a.h) + (b.d - b.g) * (b.b - b.h) - i); };
+/** Garde l'empreinte d'un visage qu'on suit, pour ne pas la recalculer à chaque image. */
+export class SuiviVisages {
+  #l = [];
+  /** Rend l'empreinte gardée si le visage est au même endroit, déjà vu 3 fois, et récente. */
+  connue(t, boite) { const x = this.#l.filter(v => t - v.vu < 700).sort((a, b) => recouvre(b.boite, boite) - recouvre(a.boite, boite))[0]; return x && recouvre(x.boite, boite) > 0.45 && x.n >= 3 && t - x.fait < 2000 ? x.empreinte : null; }
+  maj(t, visages) {
+    this.#l = visages.filter(v => v.empreinte).map(v => {
+      const x = this.#l.find(p => t - p.vu < 700 && recouvre(p.boite, v.boite) > 0.45);
+      return { boite: v.boite, empreinte: v.empreinte, vu: t, fait: v.neuve ? t : x?.fait ?? t, n: (x?.n || 0) + 1 };
+    });
+  }
+}
+
 // ---------------- géométrie des visages ----------------
 // Points attendus par SFace dans une vignette de 112 x 112 : yeux, nez, coins de la bouche
 const MODELE = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
@@ -106,12 +120,12 @@ export function alignement(p) {
   const a = c / v, b = s / v;
   return [a, b, -b, a, ux - a * mx + b * my, uy - b * mx - a * my];
 }
-/** Sorties de YuNet (640 x 640) -> visages en pixels de cette image, les plus grands d'abord. */
-export function decodeYunet(s, T = 640, seuil = 0.8) {
+/** Sorties de YuNet (image de L x H, multiples de 32) -> visages en pixels de cette image, les plus grands d'abord. */
+export function decodeYunet(s, L = 640, H = 640, seuil = 0.8) {
   const r = [];
   for (const pas of [8, 16, 32]) {
-    const c = T / pas, cls = s['cls_' + pas], obj = s['obj_' + pas], bb = s['bbox_' + pas], kp = s['kps_' + pas];
-    for (let i = 0; i < c * c; i++) {
+    const c = L / pas, cls = s['cls_' + pas], obj = s['obj_' + pas], bb = s['bbox_' + pas], kp = s['kps_' + pas];
+    for (let i = 0; i < c * H / pas; i++) {
       const score = Math.sqrt(Math.min(1, Math.max(0, cls[i])) * Math.min(1, Math.max(0, obj[i])));
       if (score < seuil) continue;
       const X = i % c, Y = Math.floor(i / c), cx = (X + bb[4 * i]) * pas, cy = (Y + bb[4 * i + 1]) * pas, w = Math.exp(bb[4 * i + 2]) * pas, h = Math.exp(bb[4 * i + 3]) * pas;

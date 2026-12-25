@@ -1,10 +1,11 @@
-Outils et modeles libres utilises par cette page, non modifies :
+Outils et modeles libres utilises par cette page. Modifies : YuNet (taille d'image libre) et SFace
+(couches fusionnees, poids stockes sur 16 bits). Le reste est inchange.
 
 MediaPipe Tasks Vision (Google), Apache 2.0            lib/mp
 EfficientDet-Lite0, modele MediaPipe (Google), Apache 2.0   modeles/efficientdet_lite0.tflite
 ONNX Runtime Web (Microsoft), MIT                      lib/ort
-YuNet, OpenCV Zoo (Shiqi Yu et coll.), MIT             modeles/visage_detection.onnx
-SFace, OpenCV Zoo (Yaoyao Zhong et coll.), Apache 2.0  modeles/visage_empreinte.onnx
+YuNet, OpenCV Zoo (Shiqi Yu et coll.), MIT             modeles/visage_detection_v2.onnx
+SFace, OpenCV Zoo (Yaoyao Zhong et coll.), Apache 2.0  modeles/visage_empreinte_v2.onnx
 Tesseract.js et Tesseract, Apache 2.0                  lib/ocr
 
 Texte de la licence Apache 2.0 : lib/mp/LICENSE et https://www.apache.org/licenses/LICENSE-2.0

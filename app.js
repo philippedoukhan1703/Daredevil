@@ -122,11 +122,11 @@ async function boucle(moi) {
     }
     const ms = performance.now() - t0; if (k++ > 1) moyenne = moyenne ? moyenne * .8 + ms * .2 : ms;
     if (moyenne) $('mesure').textContent = `Analyse : ${Math.round(moyenne)} ms par image`;
-    await pause(Math.max(60, ms * .4));          // laisse respirer le téléphone
+    await pause(veutQui || enrolement ? 15 : Math.max(60, ms * .4));          // laisse respirer le téléphone
   }
 }
 async function visages(t) {
-  const r = await M.voirVisages(image, 3);
+  const r = await M.voirVisages(image, 3, !!enrolement);
   if (enrolement) {
     enrolement.ajoute(t, r.length, r[0]?.empreinte, r[0] ? r[0].boite.d - r[0].boite.g : 0);
     const e = enrolement;

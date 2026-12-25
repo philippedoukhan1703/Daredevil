@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { directionHoraire, heure, angle, cote, qui, attribue, cosinus, normalise, SuiviNoms, Enrolement, Annonceur, propre, alignement } from '../regles.js';
+import { SuiviVisages, directionHoraire, heure, angle, cote, qui, attribue, cosinus, normalise, SuiviNoms, Enrolement, Annonceur, propre, alignement } from '../regles.js';
 assert.deepEqual([0, 14, 16, 30, 44, -14, -16, -30, 90, -90, 180, -180, 60].map(heure), [12, 12, 11, 11, 11, 12, 1, 1, 9, 3, 6, 6, 10]);
 assert.deepEqual([0, 25, -25].map(cote), ['à midi', 'à 11 heures', 'à 1 heure']);
 directionHoraire(false);
@@ -24,4 +24,8 @@ assert.equal(n.choisir(0, m(false)), null); assert.equal(n.choisir(300, m(true))
 assert.equal(propre('  Anne\t Marie\n'), 'Anne Marie');
 const [A, B, C, D, E, F] = alignement([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]].map(([x, y]) => [-2 * y + 300, 2 * x + 50]));   // tourné d'un quart, deux fois plus grand
 const [x, y] = [-2 * 60 + 300, 2 * 40 + 50]; assert.ok(Math.abs(A * x + C * y + E - 40) < .01 && Math.abs(B * x + D * y + F - 60) < .01);
+const sv = new SuiviVisages(), bo = x => ({ g: x, h: .1, d: x + .2, b: .4 }), w = (x, e, neuve) => ({ boite: bo(x), empreinte: e, neuve });
+for (let i = 0; i < 3; i++) { assert.equal(sv.connue(i * 100, bo(.1)), null); sv.maj(i * 100, [w(.1, a, true)]); }
+assert.equal(sv.connue(300, bo(.12)), a); assert.equal(sv.connue(300, bo(.5)), null); assert.equal(sv.connue(1000, bo(.1)), null);      // bougé, ou perdu de vue
+for (let i = 3; i < 30; i++) sv.maj(i * 100, [w(.1, a, false)]); assert.equal(sv.connue(2950, bo(.1)), null);                             // revérifié toutes les 2 s
 assert.ok(cosinus(a, a) > .999); console.log('règles : tout passe');
