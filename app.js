@@ -1,4 +1,4 @@
-import { FR, angle, cote, importance, attribue, SuiviNoms, Enrolement, Annonceur, propre } from './regles.js';
+import { directionHoraire, FR, angle, cote, importance, attribue, SuiviNoms, Enrolement, Annonceur, propre } from './regles.js';
 import { comprendre, enMots, filtre, Recherche } from './demande.js';
 import * as M from './moteur.js';
 const $ = i => document.getElementById(i);
@@ -8,7 +8,7 @@ const lireMem = (k, d) => { try { return JSON.parse(localStorage.getItem('dd_' +
 const garde = (k, v) => { try { localStorage.setItem('dd_' + k, JSON.stringify(v)); return true; } catch { return false; } };
 let proches = lireMem('proches', []).map(p => ({ nom: p.nom, empreintes: p.empreintes.map(e => Float32Array.from(e)) }));
 const gardeProches = () => garde('proches', proches.map(p => ({ nom: p.nom, empreintes: p.empreintes.map(e => Array.from(e, x => +x.toFixed(5))) })));
-const R = Object.assign({ objets: true, visages: true, voix: 'appli', sons: true }, lireMem('reglages', {}));
+const R = Object.assign({ objets: true, visages: true, voix: 'appli', sons: true, horaire: true }, lireMem('reglages', {}));
 
 // ---------------- voix et son 3D ----------------
 let audio = null;
@@ -232,6 +232,8 @@ $('bCam').onclick = async () => {
 };
 const bascule = (id, k, nom) => { const maj = () => { $(id).textContent = `${nom} : ${R[k] ? 'oui' : 'non'}`; $(id).setAttribute('aria-pressed', R[k]); }; $(id).onclick = () => { R[k] = !R[k]; garde('reglages', R); maj(); }; maj(); };
 bascule('bObj', 'objets', 'Objets'); bascule('bVis', 'visages', 'Visages'); bascule('bSon', 'sons', 'Bip du côté de l\'objet');
+const majDir = () => { directionHoraire(R.horaire); $('bDir').textContent = R.horaire ? 'Direction : en heures' : 'Direction : gauche, droite'; }; majDir();
+$('bDir').onclick = () => { R.horaire = !R.horaire; garde('reglages', R); majDir(); annonceur.raz(); };
 const majVoix = () => $('bVoix').textContent = R.voix === 'appli' ? 'Voix : appli' : 'Voix : VoiceOver'; majVoix();
 $('bVoix').onclick = () => { if (R.voix === 'appli') speechSynthesis?.cancel(); R.voix = R.voix === 'appli' ? 'lecteur' : 'appli'; garde('reglages', R); majVoix(); debloque(); };
 $('essai').onclick = async () => { debloque(); await pause(80); for (const a of [40, 0, -40]) { bip(a); await pause(350); } dire('À gauche, devant, à droite. La voix marche.'); };

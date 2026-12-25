@@ -67,7 +67,7 @@ export function filtre(f, tout) {
 
 /** Annonces pendant une recherche : trouvé, changement de côté, perdu, rappel. */
 export class Recherche {
-  constructor(f, t) { this.f = f; this.vues = 0; this.dit = -1e9; this.vu = -1e9; this.coteDit = ''; this.la = false; this.rappel = t; }
+  constructor(f, t) { this.f = f; this.vues = 0; this.dit = -1e9; this.vu = -1e9; this.coteDit = ''; this.angleDit = 0; this.la = false; this.rappel = t; }
   /** Rend { texte?, cible? } ; cible sert au bip de direction. */
   suit(t, tout) {
     const c = tout.filter(o => vise(this.f, o) && (!o.visage || !this.f.noms.size || !o.nom || o.nomSur || this.f.visages))
@@ -80,9 +80,9 @@ export class Recherche {
     }
     this.vues++; this.vu = t;
     if (this.vues < 2) return {};
-    const ou = cote(c.angle), attend = ou !== this.coteDit ? 1200 : 8000;
+    const ou = cote(c.angle), attend = ou !== this.coteDit && Math.abs(c.angle - this.angleDit) > 6 ? 1200 : 8000;   // pas d'hésitation entre deux heures voisines
     if (this.la && t - this.dit < attend) return { cible: c };
-    this.la = true; this.dit = t; this.coteDit = ou;
+    this.la = true; this.dit = t; this.coteDit = ou; this.angleDit = c.angle;
     return { cible: c, texte: `${c.visage ? (c.nom && c.nomSur ? 'Je crois que c\'est ' + c.nom + ',' : 'visage') : FR[c.etiquette]} ${ou}` };
   }
 }

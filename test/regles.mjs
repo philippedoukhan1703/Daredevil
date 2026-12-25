@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { angle, cote, qui, attribue, cosinus, normalise, SuiviNoms, Enrolement, Annonceur, propre, alignement } from '../regles.js';
+import { directionHoraire, heure, angle, cote, qui, attribue, cosinus, normalise, SuiviNoms, Enrolement, Annonceur, propre, alignement } from '../regles.js';
+assert.deepEqual([0, 14, 16, 30, 44, -14, -16, -30, 90, -90, 180, -180, 60].map(heure), [12, 12, 11, 11, 11, 12, 1, 1, 9, 3, 6, 6, 10]);
+assert.deepEqual([0, 25, -25].map(cote), ['à midi', 'à 11 heures', 'à 1 heure']);
+directionHoraire(false);
 let g = 7; const al = () => { g = (g * 16807) % 2147483647; return g / 2147483647; }, gau = () => Math.sqrt(-2 * Math.log(al())) * Math.cos(6.283185 * al());
 const vec = () => normalise(Array.from({ length: 128 }, gau)), pres = (v, b) => normalise(Array.from(v, x => x + b * gau()));
 assert.ok(Math.abs(angle(0, 60) - 30) < .01 && Math.abs(angle(1, 60) + 30) < .01);

@@ -11,7 +11,12 @@ export const importance = e => VEHICULES.has(e) ? 4 : e === 'person' || e === 'd
 const RAD = Math.PI / 180;
 /** Position x dans l'image (0 à 1) -> angle en degrés, gauche +. */
 export const angle = (x, champ) => Math.atan((0.5 - x) * 2 * Math.tan(champ / 2 * RAD)) / RAD;
-export const cote = a => a > 12 ? 'à gauche' : a < -12 ? 'à droite' : 'devant';
+// Direction en heures, comme sur une horloge : midi = droit devant le téléphone, 30 degrés par heure.
+let horaire = true;
+export const directionHoraire = v => { horaire = v; };
+export const heure = a => ((Math.round(-a / 30) % 12) + 12) % 12 || 12;
+const enHeures = a => { const h = heure(a); return h === 12 ? 'à midi' : h === 1 ? 'à 1 heure' : `à ${h} heures`; };
+export const cote = a => horaire ? enHeures(a) : a > 12 ? 'à gauche' : a < -12 ? 'à droite' : 'devant';
 
 // ---------------- visages ----------------
 // OpenCV conseille 0,363 pour SFace. Plus sévère ici : un mauvais nom est pire que pas de nom.

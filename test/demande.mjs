@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { comprendre, enMots, filtre, Recherche } from '../demande.js';
+import { directionHoraire } from '../regles.js';
 const N = ['Marie', 'Jean Paul', 'Zoé'], c = t => comprendre(t, N), e = t => [...(c(t).etiquettes || [])].sort().join(), n = t => [...(c(t).noms || [])].join();
 for (const [t, r] of [['Cherche une chaise', 'chair,couch'], ['où est la voiture ?', 'car'], ['trouve les toilettes', 'toilet'], ['Seulement les personnes', 'person'], ['est-ce qu\'il y a quelqu\'un', 'person'],
   ['je veux m\'asseoir', 'bench,chair,couch'], ['cherche le feu', 'traffic light'], ['un sac à dos et une bouteille', 'backpack,bottle'], ['trouve une place assise', 'bench,chair,couch'], ['montre le canapé', 'couch'], ['Cherche le frigo', 'refrigerator'], ['les piétons', 'person'], ['mon téléphone', 'cell phone']]) { assert.equal(c(t).type, 'cherche', t); assert.equal(e(t), r, t); }
@@ -13,6 +14,8 @@ const o = (etiquette, angle = 0) => ({ etiquette, angle, score: .8, visage: fals
 const scene = [o('chair'), o('car'), o('person'), v('Marie'), v(null)], noms = l => l.map(x => x.nom || x.etiquette).join();
 assert.equal(noms(filtre(c('chaise'), scene)), 'chair,car'); assert.equal(noms(filtre(c('Marie'), scene)), 'car,Marie'); assert.equal(noms(filtre(c('visages'), scene)), 'car,Marie,face');
 assert.equal(noms(filtre(c('sans les chaises'), scene)), 'car,person,Marie,face'); assert.equal(noms(filtre(c('ignore les voitures'), scene)), noms(scene)); assert.equal(filtre(null, scene), scene);
+const h = new Recherche(c('chaise'), 0); h.suit(0, [o('chair', 20)]); assert.equal(h.suit(100, [o('chair', 20)]).texte, 'chaise à 11 heures');
+assert.equal(h.suit(2000, [o('chair', 14)]).texte, undefined); assert.equal(h.suit(3000, [o('chair', 5)]).texte, 'chaise à midi'); directionHoraire(false);
 const r = new Recherche(c('chaise'), 0), s = (t, l) => r.suit(t, l).texte;
 assert.equal(s(100, []), undefined); assert.equal(s(200, [o('chair', 30)]), undefined); assert.equal(s(400, [o('chair', 30)]), 'chaise à gauche'); assert.equal(s(800, [o('chair', 0)]), undefined);
 assert.equal(s(1700, [o('chair', 0)]), 'chaise devant'); assert.equal(s(3000, []), undefined); assert.match(s(5800, []), /ne vois plus/); assert.equal(s(9000, []), undefined); assert.match(s(21000, []), /toujours/);
