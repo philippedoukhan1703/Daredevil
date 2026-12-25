@@ -19,6 +19,7 @@ button:disabled{opacity:.45}button:focus-visible,input:focus-visible{outline:4px
 #vue{position:relative;background:#000;border-radius:14px;overflow:hidden;margin:0 0 12px;min-height:200px}
 #video{display:block;width:100%;height:auto;max-height:68vh;object-fit:contain}#cadres{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #bas{position:absolute;left:0;right:0;bottom:0;background:#000c;padding:10px 14px;margin:0}
+ul{padding-left:22px}#vue{cursor:pointer}#parler.on{background:var(--jaune);border-color:var(--jaune)}#ecrit label{font-size:17px}#ecrit .d{grid-template-columns:1.7fr 1fr}
 .ok{color:var(--menthe)}.al{color:var(--rose)}.n{color:#d8cbdd}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--fond);border-top:2px solid #4a3553;padding:8px max(10px,env(safe-area-inset-left)) calc(8px + env(safe-area-inset-bottom))}nav div{max-width:640px;margin:auto;display:flex;gap:8px}nav button{min-height:58px;padding:4px}
 #proches li{display:grid;grid-template-columns:1fr 1.3fr;gap:10px;align-items:center;margin:8px 0}#proches{list-style:none;padding:0;margin:0}
@@ -30,9 +31,10 @@ nav{position:fixed;left:0;right:0;bottom:0;background:var(--fond);border-top:2px
 <p id="lecteur" class="cache" aria-live="assertive"></p>
 
 <section id="s0" role="tabpanel" aria-labelledby="t0">
-<div class="g"><button id="marche" class="p">Démarrer la caméra</button><button id="lire" disabled>Lire un texte</button>
+<div class="g"><button id="parler" class="p" hidden>Demander à la voix</button><button id="toutDire" hidden>Tout annoncer</button><button id="marche" class="p">Démarrer la caméra</button><button id="lire" disabled>Lire un texte</button>
 <div class="d"><button id="bObj" aria-pressed="true">Objets : oui</button><button id="bVis" aria-pressed="true">Visages : oui</button></div>
 <button id="bCam" hidden>Changer d'objectif</button></div>
+<form id="ecrit" class="g" hidden><label for="dem">Ou écris ta demande. Le micro du clavier marche aussi.</label><div class="d"><input id="dem" autocomplete="off" enterkeyhint="go" placeholder="cherche une chaise"><button>Valider</button></div></form>
 <p id="mesure" class="n"></p>
 <p class="al"><b>Prototype.</b> Il nomme ce qu'il voit et peut se tromper. Il ne dit jamais si tu peux passer ou traverser, et ne remplace ni la canne ni le chien.</p>
 </section>
@@ -46,6 +48,11 @@ nav{position:fixed;left:0;right:0;bottom:0;background:var(--fond);border-top:2px
 </section>
 
 <section id="s2" role="tabpanel" aria-labelledby="t2" hidden>
+<h2>Ce que tu peux demander</h2>
+<p>Touche l'image ou « Demander à la voix », puis parle :</p>
+<ul><li>« Cherche une chaise », « où est la voiture ? »</li><li>« Où est Marie ? », pour un proche enregistré</li><li>« Seulement les visages »</li><li>« Sans les chaises »</li><li>« Que vois-tu ? », « lis le texte »</li><li>« Tout », pour revenir à la normale</li></ul>
+<p>Pendant une recherche, un bip vient du côté de l'objet. Il s'accélère quand l'objet est en face. Les véhicules restent toujours annoncés.</p>
+<p class="n">La reconnaissance de ta voix est celle du téléphone : Apple ou Google peut recevoir ce que tu dis après avoir touché le bouton. La caméra, elle, n'envoie rien. Pour éviter tout envoi, écris ta demande.</p>
 <h2>Voix et sons</h2>
 <div class="g"><button id="bVoix"></button><button id="bSon"></button><button id="essai">Tester la voix et le son</button></div>
 <p class="n">Si tu utilises VoiceOver, choisis « Voix : VoiceOver » pour ne pas avoir deux voix en même temps.</p>
@@ -53,7 +60,7 @@ nav{position:fixed;left:0;right:0;bottom:0;background:var(--fond);border-top:2px
 <p>Dans Safari, touche Partager, puis « Sur l'écran d'accueil ». La page s'ouvre alors comme une appli. Fais-le avant d'enregistrer tes proches : l'appli de l'écran d'accueil a sa propre mémoire, et Safari peut effacer celle d'une page peu visitée.</p>
 <h2>À savoir</h2>
 <p>L'écran doit rester allumé et la page ouverte. Verrouillé, tout s'arrête.</p>
-<p>Tes images ne sortent pas du téléphone. Internet sert seulement à charger la page et ses modèles, une fois.</p>
+<p>Tes images ne sortent pas du téléphone. Internet sert à charger la page et ses modèles, et peut servir à reconnaître ta voix.</p>
 <p>Le boîtier n'est pas encore relié à cette page.</p>
 <p class="n">Outils libres : <a href="LICENCES.txt" style="color:inherit">licences</a>.</p>
 </section>

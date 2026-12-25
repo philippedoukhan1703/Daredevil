@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { comprendre, enMots, filtre, Recherche } from '../demande.js';
+const N = ['Marie', 'Jean Paul', 'Zoé'], c = t => comprendre(t, N), e = t => [...(c(t).etiquettes || [])].sort().join(), n = t => [...(c(t).noms || [])].join();
+for (const [t, r] of [['Cherche une chaise', 'chair,couch'], ['où est la voiture ?', 'car'], ['trouve les toilettes', 'toilet'], ['Seulement les personnes', 'person'], ['est-ce qu\'il y a quelqu\'un', 'person'],
+  ['je veux m\'asseoir', 'bench,chair,couch'], ['cherche le feu', 'traffic light'], ['un sac à dos et une bouteille', 'backpack,bottle'], ['trouve une place assise', 'bench,chair,couch'], ['montre le canapé', 'couch'], ['Cherche le frigo', 'refrigerator'], ['les piétons', 'person'], ['mon téléphone', 'cell phone']]) { assert.equal(c(t).type, 'cherche', t); assert.equal(e(t), r, t); }
+assert.equal(e('uniquement les véhicules').split(',').length, 6);
+assert.equal(n('Où est Marie ?'), 'Marie'); assert.equal(n('cherche jean-paul et zoe'), 'Jean Paul,Zoé'); assert.equal(n('mes proches').split(',').length, 3); assert.ok(c('juste les visages').visages);
+assert.equal(e('Marie sur une chaise'), 'chair,couch');
+for (const [t, r] of [['tout', 'tout'], ['annonce tout', 'tout'], ['arrête de chercher', 'tout'], ['enlève le filtre', 'tout'], ['lis le texte', 'lire'], ['que vois-tu', 'quoi'], ['qu\'est-ce qu\'il y a devant', 'quoi'], ['stop', 'stop'], ['cherche la porte', 'impossible'], ['où est le passage piéton', 'impossible'], ['cherche un éléphant', 'inconnu'], ['', 'inconnu'], ['cherche Paul', 'inconnu']]) assert.equal(c(t).type, r, t);
+assert.equal(c('sans les chaises').type, 'sans'); assert.ok(!c('sans les chaises').refuse); assert.ok(c('ignore les voitures').refuse);
+assert.equal(enMots(c('cherche Marie ou un banc')), 'Marie ou banc'); assert.equal(enMots(c('les véhicules')), 'véhicules');
+const o = (etiquette, angle = 0) => ({ etiquette, angle, score: .8, visage: false, boite: { g: .4, h: .4, d: .6, b: .6 } }), v = (nom, sur = true) => ({ visage: true, etiquette: 'face', nom, nomSur: sur, angle: 0, boite: { g: 0, h: 0, d: .1, b: .1 } });
+const scene = [o('chair'), o('car'), o('person'), v('Marie'), v(null)], noms = l => l.map(x => x.nom || x.etiquette).join();
+assert.equal(noms(filtre(c('chaise'), scene)), 'chair,car'); assert.equal(noms(filtre(c('Marie'), scene)), 'car,Marie'); assert.equal(noms(filtre(c('visages'), scene)), 'car,Marie,face');
+assert.equal(noms(filtre(c('sans les chaises'), scene)), 'car,person,Marie,face'); assert.equal(noms(filtre(c('ignore les voitures'), scene)), noms(scene)); assert.equal(filtre(null, scene), scene);
+const r = new Recherche(c('chaise'), 0), s = (t, l) => r.suit(t, l).texte;
+assert.equal(s(100, []), undefined); assert.equal(s(200, [o('chair', 30)]), undefined); assert.equal(s(400, [o('chair', 30)]), 'chaise à gauche'); assert.equal(s(800, [o('chair', 0)]), undefined);
+assert.equal(s(1700, [o('chair', 0)]), 'chaise devant'); assert.equal(s(3000, []), undefined); assert.match(s(5800, []), /ne vois plus/); assert.equal(s(9000, []), undefined); assert.match(s(21000, []), /toujours/);
+const m = new Recherche(c('Marie'), 0); m.suit(0, [v('Marie', false)]); assert.equal(m.suit(100, [v('Marie', false)]).texte, undefined); m.suit(200, [v('Marie')]); assert.equal(m.suit(300, [v('Marie')]).texte, 'Je crois que c\'est Marie, devant');
+console.log('demandes : tout passe');
