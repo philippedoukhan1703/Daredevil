@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Daredevil Smart</title>
+<meta name="description" content="Prototype d'aide aux personnes aveugles : nomme en direct ce que voit la caméra du téléphone.">
+<meta name="theme-color" content="#1a0f1f"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Daredevil">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icone-180.png"><link rel="icon" href="icone-180.png">
+<style>
+:root{--fond:#1a0f1f;--carte:#24152b;--rose:#ff8fa3;--menthe:#9be7c4;--jaune:#ffd400;--bord:#cdbcd4;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--fond);color:#fff;font:18px/1.45 system-ui,-apple-system,sans-serif;padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) calc(92px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+main{max-width:640px;margin:auto}h1{font-size:28px;margin:6px 0 10px}h2{font-size:21px;margin:22px 0 8px}p{margin:8px 0}
+button,input{font:inherit;color:#fff;background:transparent;border:2px solid var(--bord);border-radius:26px;min-height:60px;padding:8px 14px;width:100%;line-height:1.2}
+button{cursor:pointer;touch-action:manipulation}button.p,[role=tab][aria-selected=true]{background:var(--rose);border-color:var(--rose);color:var(--fond);font-weight:700}button.p{min-height:72px;font-size:20px}
+button:disabled{opacity:.45}button:focus-visible,input:focus-visible{outline:4px solid #8db4ff;outline-offset:2px}input{border-radius:14px;background:var(--carte)}
+.g{display:grid;gap:10px;margin:12px 0}.d{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#vue{position:relative;background:#000;border-radius:14px;overflow:hidden;margin:0 0 12px;min-height:200px}
+#video{display:block;width:100%;height:auto;max-height:68vh;object-fit:contain}#cadres{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#bas{position:absolute;left:0;right:0;bottom:0;background:#000c;padding:10px 14px;margin:0}
+.ok{color:var(--menthe)}.al{color:var(--rose)}.n{color:#d8cbdd}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--fond);border-top:2px solid #4a3553;padding:8px max(10px,env(safe-area-inset-left)) calc(8px + env(safe-area-inset-bottom))}nav div{max-width:640px;margin:auto;display:flex;gap:8px}nav button{min-height:58px;padding:4px}
+#proches li{display:grid;grid-template-columns:1fr 1.3fr;gap:10px;align-items:center;margin:8px 0}#proches{list-style:none;padding:0;margin:0}
+.cache{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style></head><body><main>
+<h1>Daredevil Smart</h1>
+<p id="etat" class="n" role="status">Touche « Démarrer la caméra ».</p>
+<div id="vue" hidden><video id="video" playsinline muted autoplay></video><canvas id="cadres" role="img" aria-label="Image en direct"></canvas><p id="bas" aria-hidden="true"></p></div>
+<p id="lecteur" class="cache" aria-live="assertive"></p>
+
+<section id="s0" role="tabpanel" aria-labelledby="t0">
+<div class="g"><button id="marche" class="p">Démarrer la caméra</button><button id="lire" disabled>Lire un texte</button>
+<div class="d"><button id="bObj" aria-pressed="true">Objets : oui</button><button id="bVis" aria-pressed="true">Visages : oui</button></div>
+<button id="bCam" hidden>Changer d'objectif</button></div>
+<p id="mesure" class="n"></p>
+<p class="al"><b>Prototype.</b> Il nomme ce qu'il voit et peut se tromper. Il ne dit jamais si tu peux passer ou traverser, et ne remplace ni la canne ni le chien.</p>
+</section>
+
+<section id="s1" role="tabpanel" aria-labelledby="t1" hidden>
+<h2>Proches reconnus</h2>
+<p class="n">Seuls les proches enregistrés ici sont nommés. Aucune photo n'est gardée. Leur empreinte reste dans ce téléphone.</p>
+<ul id="proches"></ul><p id="aucun">Aucun proche enregistré.</p>
+<div id="ajout" class="g"><label for="nom">Prénom</label><input id="nom" autocomplete="off" maxlength="30"><button id="enr" class="p" disabled>Écris d'abord le prénom</button></div>
+<button id="annule" hidden>Annuler l'enregistrement</button>
+</section>
+
+<section id="s2" role="tabpanel" aria-labelledby="t2" hidden>
+<h2>Voix et sons</h2>
+<div class="g"><button id="bVoix"></button><button id="bSon"></button><button id="essai">Tester la voix et le son</button></div>
+<p class="n">Si tu utilises VoiceOver, choisis « Voix : VoiceOver » pour ne pas avoir deux voix en même temps.</p>
+<h2>Installer sur l'iPhone</h2>
+<p>Dans Safari, touche Partager, puis « Sur l'écran d'accueil ». La page s'ouvre alors comme une appli. Fais-le avant d'enregistrer tes proches : l'appli de l'écran d'accueil a sa propre mémoire, et Safari peut effacer celle d'une page peu visitée.</p>
+<h2>À savoir</h2>
+<p>L'écran doit rester allumé et la page ouverte. Verrouillé, tout s'arrête.</p>
+<p>Tes images ne sortent pas du téléphone. Internet sert seulement à charger la page et ses modèles, une fois.</p>
+<p>Le boîtier n'est pas encore relié à cette page.</p>
+<p class="n">Outils libres : <a href="LICENCES.txt" style="color:inherit">licences</a>.</p>
+</section>
+</main>
+<nav><div role="tablist" aria-label="Écrans"><button role="tab" id="t0" aria-controls="s0">Voir</button><button role="tab" id="t1" aria-controls="s1">Proches</button><button role="tab" id="t2" aria-controls="s2">Régler</button></div></nav>
+<script type="module" src="app.js"></script></body></html>

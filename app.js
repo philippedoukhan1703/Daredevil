@@ -1,0 +1,211 @@
+import { FR, angle, cote, attribue, SuiviNoms, Enrolement, Annonceur, propre } from './regles.js';
+import * as M from './moteur.js';
+const $ = i => document.getElementById(i);
+
+// ---------------- mémoire du téléphone ----------------
+const lireMem = (k, d) => { try { return JSON.parse(localStorage.getItem('dd_' + k)) ?? d; } catch { return d; } };
+const garde = (k, v) => { try { localStorage.setItem('dd_' + k, JSON.stringify(v)); return true; } catch { return false; } };
+let proches = lireMem('proches', []).map(p => ({ nom: p.nom, empreintes: p.empreintes.map(e => Float32Array.from(e)) }));
+const gardeProches = () => garde('proches', proches.map(p => ({ nom: p.nom, empreintes: p.empreintes.map(e => Array.from(e, x => +x.toFixed(5))) })));
+const R = Object.assign({ objets: true, visages: true, voix: 'appli', sons: true }, lireMem('reglages', {}));
+
+// ---------------- voix et son 3D ----------------
+let audio = null;
+const voixFr = () => speechSynthesis.getVoices().find(v => v.lang.startsWith('fr') && v.localService) || null;
+/** À appeler dans un toucher : iPhone refuse le son sinon. */
+function debloque() {
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume();
+    if (R.voix === 'appli' && !speechSynthesis.speaking) speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
+  } catch { /* pas de son : le texte reste */ }
+}
+function dire(texte, coupe = false) {
+  $('etat').textContent = texte;
+  if (R.voix !== 'appli') { $('lecteur').textContent = ''; setTimeout(() => $('lecteur').textContent = texte, 60); return; }
+  if (!('speechSynthesis' in window)) return;
+  if (coupe) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(texte); u.lang = 'fr-FR'; u.rate = 1.15; const v = voixFr(); if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+/** Petit bip placé du bon côté, juste avant le nom. angle : gauche +. */
+function bip(a) {
+  if (!R.sons || !audio || audio.state !== 'running') return;
+  const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain(), p = new PannerNode(audio, { panningModel: 'HRTF', positionX: -Math.sin(a * 2 * Math.PI / 180), positionY: 0, positionZ: -Math.cos(a * 2 * Math.PI / 180) });
+  o.frequency.value = 880; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + .16);
+  o.connect(g).connect(p).connect(audio.destination); o.start(t); o.stop(t + .18);
+}
+
+// ---------------- caméra ----------------
+const video = $('video'), cadres = $('cadres'), dessin = cadres.getContext('2d'), image = document.createElement('canvas'), ix = image.getContext('2d', { willReadFrequently: true });
+let flux = null, tour = 0, lectureEnCours = false, champ = 54, objectifs = [], objectif = -1, veille = null, enrolement = null, panne = {};
+const annonceur = new Annonceur(), suivi = new SuiviNoms();
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+async function ouvre(id) {
+  flux?.getTracks().forEach(p => p.stop());
+  flux = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: 'environment' } }), width: { ideal: 1280 }, height: { ideal: 960 } } });
+  video.srcObject = flux; await video.play();
+  flux.getVideoTracks()[0].addEventListener('ended', () => { if (tour) { arrete(); dire('La caméra s\'est arrêtée', true); } });
+  const nom = flux.getVideoTracks()[0].label;
+  // Petit côté de l'image, téléphone debout. Valeurs approchées : le téléphone ne les donne pas à une page web.
+  champ = /ultra/i.test(nom) ? 88 : /t[ée]l[ée]/i.test(nom) ? 22 : 54;
+  return nom;
+}
+async function demarre() {
+  if (!navigator.mediaDevices?.getUserMedia) { dire('Ce navigateur ne donne pas la caméra. Ouvre la page dans Safari ou Chrome.'); return; }
+  const moi = ++tour;
+  $('marche').disabled = true; dire('Autorise la caméra');
+  try { await ouvre(); } catch (e) {
+    if (moi === tour) tour = 0;
+    $('marche').disabled = false;
+    dire(e.name === 'NotAllowedError' ? 'Caméra refusée. Autorise-la dans les réglages de Safari pour ce site.' : 'Caméra impossible à ouvrir'); return;
+  }
+  $('marche').disabled = false; $('marche').textContent = 'Arrêter la caméra'; $('lire').disabled = false; $('vue').hidden = false;
+  veilleActive(); listeObjectifs(); majNom();
+  dire('Caméra en marche. Je charge la reconnaissance.');
+  annonceur.raz();
+  await charge('objets', M.chargeObjets, 'Reconnaissance des objets impossible sur ce téléphone');
+  await charge('visages', M.chargeVisages, 'Reconnaissance des visages impossible sur ce téléphone');
+  if (proches.length) await charge('empreintes', M.chargeEmpreintes, 'Je ne pourrai pas nommer tes proches');
+  if (moi !== tour) return;
+  if (!panne.objets || !panne.visages) dire('Prêt');
+  boucle(moi);
+}
+const fini = {};
+async function charge(k, f, message) {
+  if (fini[k]) return true;
+  try { await f(); fini[k] = true; panne[k] = false; return true; } catch (e) { console.warn(k, e); panne[k] = true; dire(message); return false; }
+}
+function arrete() {
+  tour = 0; enrolement = null; flux?.getTracks().forEach(p => p.stop()); flux = null; video.srcObject = null; veille?.release?.().catch(() => {}); veille = null;
+  $('vue').hidden = true; $('marche').textContent = 'Démarrer la caméra'; $('lire').disabled = true; $('mesure').textContent = ''; majEnrolement(); majNom();
+}
+async function veilleActive() { try { veille = await navigator.wakeLock?.request('screen'); } catch { /* sans verrou, régler l'écran à la main */ } }
+async function listeObjectifs() {
+  objectifs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && !/front|avant|facetime/i.test(d.label));
+  $('bCam').hidden = objectifs.length < 2;
+}
+const nomObjectif = n => /ultra/i.test(n) ? 'ultra grand-angle' : /t[ée]l[ée]/i.test(n) ? 'téléobjectif' : /dual|triple|double/i.test(n) ? 'automatique' : 'normal';
+
+async function boucle(moi) {
+  let moyenne = 0, k = 0;
+  while (moi === tour) {
+    if (document.hidden || lectureEnCours || !video.videoWidth) { await pause(250); continue; }
+    const t0 = performance.now(), L = video.videoWidth, H = video.videoHeight, e = Math.min(1, 960 / Math.max(L, H));
+    image.width = Math.round(L * e); image.height = Math.round(H * e); ix.drawImage(video, 0, 0, image.width, image.height);
+    const large = L <= H ? champ : 2 * Math.atan(Math.tan(champ * Math.PI / 360) * L / H) * 180 / Math.PI;
+    let vus = [];
+    try {
+      if (R.objets && !enrolement && fini.objets) vus = M.voirObjets(image);
+      if ((R.visages || enrolement) && fini.visages) vus = vus.concat(await visages(performance.now()));
+    } catch (x) { console.warn(x); await pause(800); }
+    if (moi !== tour) return;
+    for (const v of vus) v.angle = angle((v.boite.g + v.boite.d) / 2, large);
+    dessine(vus);
+    if (!enrolement) {
+      const a = annonceur.choisir(performance.now(), vus);
+      if (a && !(R.voix === 'appli' && speechSynthesis.speaking)) { bip(a.angle); await pause(140); dire(a.texte); }
+    }
+    const ms = performance.now() - t0; if (k++ > 1) moyenne = moyenne ? moyenne * .8 + ms * .2 : ms;
+    if (moyenne) $('mesure').textContent = `Analyse : ${Math.round(moyenne)} ms par image`;
+    await pause(Math.max(60, ms * .4));          // laisse respirer le téléphone
+  }
+}
+async function visages(t) {
+  const r = await M.voirVisages(image, 3);
+  if (enrolement) {
+    enrolement.ajoute(t, r.length, r[0]?.empreinte, r[0] ? r[0].boite.d - r[0].boite.g : 0);
+    const e = enrolement;
+    if (e.fini || e.depasse(t)) {
+      enrolement = null;
+      if (e.fini) {
+        proches = proches.filter(p => p.nom !== e.nom).concat({ nom: e.nom, empreintes: e.empreintes });
+        dire(gardeProches() ? `${e.nom} est enregistré` : `${e.nom} est reconnu, mais ce navigateur refuse de le garder en mémoire`, true); listeProches();
+      } else dire('Enregistrement raté. Mets-toi à la lumière et recommence.', true);
+      majEnrolement();
+    }
+  }
+  const noms = attribue(proches, r.map(v => v.empreinte));
+  suivi.maj(noms.filter(Boolean));
+  r.forEach((v, i) => { v.nom = noms[i]; v.nomSur = !!noms[i] && suivi.sur(noms[i]); });
+  return r;
+}
+
+const nomme = v => v.visage ? (v.nom ? v.nom + (v.nomSur ? '' : ' ?') : 'visage inconnu') : FR[v.etiquette];
+let consigneDite = '';
+function dessine(vus) {
+  const r = cadres.getBoundingClientRect(), d = Math.min(3, devicePixelRatio || 1);
+  cadres.width = r.width * d; cadres.height = r.height * d; dessin.setTransform(d, 0, 0, d, 0, 0); dessin.clearRect(0, 0, r.width, r.height);
+  const e = Math.min(r.width / video.videoWidth, r.height / video.videoHeight), l = video.videoWidth * e, h = video.videoHeight * e, ox = (r.width - l) / 2, oy = (r.height - h) / 2;
+  dessin.font = '700 16px system-ui'; dessin.lineWidth = 4;
+  const b01 = x => Math.min(1, Math.max(0, x)), mots = [];
+  for (const v of vus) {
+    const n = nomme(v); if (!n) continue;
+    mots.push(`${v.visage && !v.nomSur ? 'visage inconnu' : n} ${cote(v.angle)}`);
+    const c = v.visage ? (v.nom ? '#9be7c4' : '#ffffff') : '#ffd400', x = ox + b01(v.boite.g) * l, y = oy + b01(v.boite.h) * h, w = ox + b01(v.boite.d) * l - x, k = oy + b01(v.boite.b) * h - y;
+    dessin.strokeStyle = dessin.fillStyle = c; dessin.strokeRect(x, y, w, k);
+    const t = v.visage ? n : `${n} ${Math.round(v.score * 100)} %`, tl = dessin.measureText(t).width + 12, tx = Math.max(0, Math.min(x - 2, r.width - tl)), ty = Math.max(0, y - 26);
+    dessin.fillRect(tx, ty, tl, 26); dessin.fillStyle = '#000'; dessin.fillText(t, tx + 6, ty + 19);
+  }
+  const phrase = mots.join(', ') || 'rien de reconnu';
+  cadres.setAttribute('aria-label', 'Image en direct : ' + phrase);
+  $('bas').textContent = enrolement ? `${enrolement.nom} : ${enrolement.empreintes.length} sur ${Enrolement.VUES}. ${enrolement.consigne}` : phrase;
+  if (enrolement && enrolement.consigne !== consigneDite && !speechSynthesis.speaking) { consigneDite = enrolement.consigne; dire(consigneDite); }
+}
+
+// ---------------- boutons ----------------
+$('marche').onclick = () => { debloque(); if (tour) { arrete(); dire('Caméra arrêtée', true); } else demarre(); };
+$('lire').onclick = async () => {
+  if (lectureEnCours || !flux) return;
+  debloque(); lectureEnCours = true; $('lire').disabled = true; dire('Je lis, ne bouge plus', true);
+  try {
+    let mieux = '';
+    for (let i = 0; i < 2 && flux; i++) {
+      const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext('2d').drawImage(video, 0, 0);
+      const t = await M.lire(c); if (t.length > mieux.length) mieux = t; if (mieux.length > 12) break;
+    }
+    if (flux) dire(mieux.length > 1 ? mieux.slice(0, 600) : 'Aucun texte trouvé', true);
+  } catch (e) { console.warn(e); dire('Lecture impossible sur ce téléphone', true); }
+  lectureEnCours = false; $('lire').disabled = !flux;
+};
+$('bCam').onclick = async () => {
+  objectif = (objectif + 1) % objectifs.length;
+  try { dire('Objectif ' + nomObjectif(await ouvre(objectifs[objectif].deviceId)), true); } catch { dire('Cet objectif ne s\'ouvre pas', true); try { await ouvre(); } catch { arrete(); } }
+};
+const bascule = (id, k, nom) => { const maj = () => { $(id).textContent = `${nom} : ${R[k] ? 'oui' : 'non'}`; $(id).setAttribute('aria-pressed', R[k]); }; $(id).onclick = () => { R[k] = !R[k]; garde('reglages', R); maj(); }; maj(); };
+bascule('bObj', 'objets', 'Objets'); bascule('bVis', 'visages', 'Visages'); bascule('bSon', 'sons', 'Bip du côté de l\'objet');
+const majVoix = () => $('bVoix').textContent = R.voix === 'appli' ? 'Voix : appli' : 'Voix : VoiceOver'; majVoix();
+$('bVoix').onclick = () => { if (R.voix === 'appli') speechSynthesis?.cancel(); R.voix = R.voix === 'appli' ? 'lecteur' : 'appli'; garde('reglages', R); majVoix(); debloque(); };
+$('essai').onclick = async () => { debloque(); await pause(80); for (const a of [40, 0, -40]) { bip(a); await pause(350); } dire('À gauche, devant, à droite. La voix marche.'); };
+
+function listeProches() {
+  $('proches').replaceChildren(...proches.map(p => {
+    const li = document.createElement('li'), s = document.createElement('span'), b = document.createElement('button'); s.className = 'ok'; s.textContent = p.nom; b.textContent = 'Effacer ' + p.nom;
+    b.onclick = () => { if (!b.dataset.sur) { b.dataset.sur = 1; b.textContent = 'Confirmer : effacer ' + p.nom; return; } proches = proches.filter(q => q !== p); gardeProches(); listeProches(); dire(`${p.nom} est effacé`); };
+    li.append(s, b); return li;
+  }));
+  $('aucun').hidden = proches.length > 0;
+}
+function majNom() { const n = propre($('nom').value); $('enr').disabled = !n; $('enr').textContent = !n ? 'Écris d\'abord le prénom' : `${n} est d'accord, enregistrer`; }
+const majEnrolement = () => { $('ajout').hidden = !!enrolement; $('annule').hidden = !enrolement; };
+$('nom').oninput = majNom;
+$('enr').onclick = async () => {
+  debloque(); const nom = propre($('nom').value); if (!nom) return; $('nom').blur(); $('enr').disabled = true;
+  if (!tour) await demarre();
+  if (tour) dire('Je prépare la reconnaissance');
+  const pret = tour && await charge('visages', M.chargeVisages, 'Reconnaissance des visages impossible sur ce téléphone') && await charge('empreintes', M.chargeEmpreintes, 'Je ne peux pas enregistrer de proche sur ce téléphone');
+  if (pret && tour) { enrolement = new Enrolement(nom, performance.now()); consigneDite = ''; $('nom').value = ''; dire(`Tourne la caméra vers ${nom}. Une seule personne, de face.`, true); scrollTo(0, 0); }
+  majEnrolement(); majNom();
+};
+$('annule').onclick = () => { enrolement = null; majEnrolement(); dire('Annulé', true); };
+
+const onglet = n => [0, 1, 2].forEach(i => { $('s' + i).hidden = i !== n; $('t' + i).setAttribute('aria-selected', i === n); });
+[0, 1, 2].forEach(i => $('t' + i).onclick = () => { onglet(i); scrollTo(0, 0); }); onglet(0); listeProches();
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (tour && 'speechSynthesis' in window) speechSynthesis.cancel(); return; }
+  if (tour) { veilleActive(); audio?.resume?.(); video.play().catch(() => {}); }
+});
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
